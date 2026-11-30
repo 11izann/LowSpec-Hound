@@ -31,8 +31,8 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("Foxhound launcher")]
-[assembly: AssemblyProduct("Foxhound")]
+[assembly: AssemblyTitle("LowSpec-Hound launcher")]
+[assembly: AssemblyProduct("LowSpec-Hound")]
 [assembly: AssemblyDescription("Settings and start for the foxhound layer")]
 [assembly: AssemblyCompany("readmet3xt-lab")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later")]
@@ -108,7 +108,7 @@ namespace Foxhound
     // launcher.ini: key=value lines; in a value a line break is written as \n, a backslash as two.
     class Store
     {
-        public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "foxhound");
+        public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LowSpec-Hound");
         public static readonly string LogDir = Path.Combine(Dir, "logs");
         readonly Dictionary<string, string> values = new Dictionary<string, string>();
         static string File_ { get { return Path.Combine(Dir, "launcher.ini"); } }
@@ -475,6 +475,15 @@ namespace Foxhound
                     new string[] { "auto", "sharp", "ondemand" },
                     new string[] { "Auto (all detail)", "All detail loaded (sharp)", "Detail on demand (less VRAM, blurry or missing textures)" },
                     "All detail loaded: every texture level is put on the card. On demand: levels are loaded as they are needed; less memory, but on a full card textures stay blurry or missing (Series S test at 6 GB, 2026-11-28). Auto: all detail on every card."),
+                // LowSpec-Hound: the two settings for 8 GB cards and 16 GB of RAM.
+                new Opt("texquality", "Texture quality", false, "reduced",
+                    new string[] { "reduced", "full" },
+                    new string[] { "Reduced: big textures at half size (8 GB cards)", "Full (every texture at full size)" },
+                    "Reduced: textures of 1024 pixels or more are loaded from their second level (half the width and height, a quarter of the memory). They reach the card sooner and take less of it: fewer black, rainbow or blue surfaces in the open world on 8 GB cards. Full: as the game ships them."),
+                new Opt("distance", "Draw distance", false, "reduced",
+                    new string[] { "reduced", "game" },
+                    new string[] { "Reduced (8 GB cards / 16 GB RAM)", "The game's own" },
+                    "Reduced: the game's own settings file gets a shorter detail distance, less grass and fewer small far objects (lodScale 0.6, grassLod 0.3, smallCullThreshold 2.0) before each start; the original is kept beside it. This is what let an RTX 3070 8 GB with 16 GB of RAM play an hour without running out of memory. The game's own: the original file is put back."),
                 new Opt("water", "Water", false, "light",
                     new string[] { "light", "nopatches" },
                     new string[] { "With its light (dark patches can show)", "No dark patches (darker water, faster)" },
@@ -515,8 +524,9 @@ namespace Foxhound
             "VICTORY_SOFT_VIEWS=copies", "VICTORY_TEXTURE_POOL=1", "VICTORY_RIPE_BLOCKS=0", "VICTORY_TEXTURE_NO_WAIT=1",
             "VICTORY_TEXTURE_CATCHUP=0", "VICTORY_TEXTURE_STAGE_MS=16", "VICTORY_LEVELS_ON_DEMAND=0", "VICTORY_PRELUDE_UPLOADS=1",
             "VICTORY_SHOW_NEW_LATER=1", "VICTORY_POOL_SMALL=0", "VICTORY_TABLED_REREAD=1", "VICTORY_QUEUE_HOST_TEXTURES=0",
-            // A frame's texture passes within 8 ms together; helpers woken at each submission's start (PR #13).
-            "VICTORY_TEXSPK_PASS_MS=8", "VICTORY_PASSES_HOT=1",
+            // A frame's texture passes within 16 ms together (LowSpec-Hound; foxhound: 8): in the open world on an RTX 3070 8 GB
+            // up to 14,000 slots waited minutes with 8 (black, rainbow, stand-in surfaces). Helpers woken at each submission's start (PR #13).
+            "VICTORY_TEXSPK_PASS_MS=16", "VICTORY_PASSES_HOT=1",
             // Submissions prepared while the one before is sent, the write watch asked beside the first steps,
             // card steps' slots on the sender (v0.8.2; measured with DLSS Balanced and 60 fps on an RTX 4070 SUPER).
             "VICTORY_SUBMIT_SPLIT=1", "VICTORY_ASK_FIRST=1", "VICTORY_OFF_LINE=1",
@@ -537,7 +547,7 @@ namespace Foxhound
         // whether the shaders are gone through again.
         public static readonly string[] NotOfShaders = {
             "VICTORY_DLSS", "VICTORY_DLSS_MODE", "VICTORY_FRAMEGEN", "VICTORY_STREAMLINE_DIR", "VICTORY_VRAM_BUDGET_MB",
-            "VICTORY_FRAME_INTERVAL_MS", "VICTORY_RECORD", "VICTORY_LOG", "VICTORY_GAME_DIR", "VICTORY_LEVELS_ON_DEMAND", "VICTORY_RIPE_BLOCKS",
+            "VICTORY_FRAME_INTERVAL_MS", "VICTORY_RECORD", "VICTORY_TEXSPK_PASS_MS", "VICTORY_TEXTURE_SKIP_LEVELS", "VICTORY_LOG", "VICTORY_GAME_DIR", "VICTORY_LEVELS_ON_DEMAND", "VICTORY_RIPE_BLOCKS",
             "VICTORY_AMBIENT", "VICTORY_AMBIENT_AIR", "VICTORY_AMBIENT_SPECULAR", "VICTORY_DISPLAY", "VICTORY_LAUNCHER_KEYS", "VICTORY_CONTROLS_FILE",
             "VICTORY_PLACED_ORDER", "VICTORY_FRAMEGEN_FRAMES", "VICTORY_DATA_DIR", "VICTORY_GAMERTAG", "VICTORY_TEARING", "VICTORY_FSR_FRAMEGEN", "VICTORY_LEAVE_OUT", "VICTORY_HELPER_PRIORITY", "VICTORY_FG_RECT", "VICTORY_FG_BARS_CLEAR",
         };
@@ -597,6 +607,8 @@ namespace Foxhound
             // (auto was "on demand under 11 GB" until 2026-11-28: on a 6 GB card it left the opening's textures and
             // models missing, ~19,600 waiting; off, as the layer's default, they load)
             if (textures == "ondemand") env["VICTORY_LEVELS_ON_DEMAND"] = "1";
+            // LowSpec-Hound: big block-compressed textures from their second level (resource::skip_levels).
+            if (s.Get("texquality", "reduced") == "reduced") env["VICTORY_TEXTURE_SKIP_LEVELS"] = "1";
             env["VICTORY_AMBIENT"] = s.Get("ambient", "0.8");
             env["VICTORY_DISPLAY"] = s.Get("display", "fullscreen");
             // Water without its tiled light (the two programs that leave black tiles on NVIDIA).
@@ -1068,7 +1080,7 @@ namespace Foxhound
 
         public LoadingForm()
         {
-            Text = "Foxhound";
+            Text = "LowSpec-Hound";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false; MinimizeBox = false; ControlBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -1246,7 +1258,7 @@ namespace Foxhound
 
         public ControlsForm(bool overGame)
         {
-            Text = "Foxhound controls";
+            Text = "LowSpec-Hound controls";
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
             ShowInTaskbar = false; TopMost = overGame; KeyPreview = true;
             StartPosition = FormStartPosition.CenterParent;
@@ -1368,7 +1380,7 @@ namespace Foxhound
 
         public MenuForm(Store store, Card card)
         {
-            Text = "Foxhound settings";
+            Text = "LowSpec-Hound settings";
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false; TopMost = true; KeyPreview = true;
             StartPosition = FormStartPosition.Manual;
@@ -1418,7 +1430,7 @@ namespace Foxhound
 
         bool Ask(string text)
         {
-            return MessageBox.Show(this, text, "Foxhound", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+            return MessageBox.Show(this, text, "LowSpec-Hound", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
 
         void Count()
@@ -1428,6 +1440,131 @@ namespace Foxhound
         }
 
         public void Refill() { panel.Fill(); Count(); }
+    }
+
+    // LowSpec-Hound: what an 8 GB card with 16 GB of RAM needs, done by the launcher instead of by hand.
+    static class LowSpec
+    {
+        // The game's own settings file holds these; on an RTX 3070 8 GB with 16 GB of RAM the values here gave an
+        // hour of play with no out-of-memory failure (the game's: 1.0, 0.8 and 1.0).
+        static readonly string[,] Distance = {
+            { "lodScale", "0.600000" },
+            { "grassLod", "0.300000" },
+            { "smallCullThreshold", "2.000000" },
+        };
+
+        // The data folder of the profile chosen (Settings.Environment_ gives profiles 2-4 a folder of their own).
+        static string DataDir(Store s)
+        {
+            string victory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory");
+            string profile = s.Get("profile", "1");
+            return profile == "2" || profile == "3" || profile == "4" ? Path.Combine(victory, "data-profile" + profile) : Path.Combine(victory, "data");
+        }
+
+        // The game's settings files in that folder (one a title: <title>\storage\settings\settings.xml).
+        static List<string> SettingsFiles(Store s)
+        {
+            List<string> found = new List<string>();
+            string dir = DataDir(s);
+            try
+            {
+                if (!Directory.Exists(dir)) return found;
+                foreach (string f in Directory.GetFiles(dir, "settings.xml", SearchOption.AllDirectories))
+                    if (string.Equals(Path.GetFileName(Path.GetDirectoryName(f)), "settings", StringComparison.OrdinalIgnoreCase)) found.Add(f);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return found;
+        }
+
+        // Before each start and after the game ends (the first start makes the file): the reduced distance, the
+        // original kept beside it as settings.xml.original; or, with the game's own distance, the original back.
+        public static string ApplyDistance(Store s)
+        {
+            bool reduce = s.Get("distance", "reduced") == "reduced";
+            int done = 0;
+            foreach (string f in SettingsFiles(s))
+            {
+                string original = f + ".original";
+                try
+                {
+                    if (!reduce)
+                    {
+                        if (File.Exists(original)) { File.Copy(original, f, true); done++; }
+                        continue;
+                    }
+                    if (!File.Exists(original)) File.Copy(f, original);
+                    string text = File.ReadAllText(f);
+                    string changed = text;
+                    for (int n = 0; n < Distance.GetLength(0); n++)
+                        changed = Regex.Replace(changed, "<" + Distance[n, 0] + " value=\"[^\"]*\"", "<" + Distance[n, 0] + " value=\"" + Distance[n, 1] + "\"");
+                    if (changed != text) File.WriteAllText(f, changed, new UTF8Encoding(false));
+                    done++;
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            if (done == 0) return reduce ? "The reduced draw distance is set after the game's first start (it makes its settings file then)." : "";
+            return reduce ? "Draw distance: reduced." : "Draw distance: the game's own.";
+        }
+
+        // Windows' wait before it resets a card that does not answer (TDR, 2 s unless set): 10 and 20 s here
+        // stopped "device removed" in heavy loading on the RTX 3070 PC.
+        public static bool TdrSet()
+        {
+            try
+            {
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers"))
+                {
+                    object delay = k == null ? null : k.GetValue("TdrDelay");
+                    return delay is int && (int)delay >= 10;
+                }
+            }
+            catch (Exception) { return false; }
+        }
+
+        // Sets TdrDelay=10 and TdrDdiDelay=20 through Windows' administrator prompt; true when it ran.
+        public static bool SetTdr()
+        {
+            const string key = "HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers";
+            ProcessStartInfo info = new ProcessStartInfo("cmd.exe",
+                "/c reg add \"" + key + "\" /v TdrDelay /t REG_DWORD /d 10 /f && reg add \"" + key + "\" /v TdrDdiDelay /t REG_DWORD /d 20 /f");
+            info.Verb = "runas";
+            info.UseShellExecute = true;
+            info.WindowStyle = ProcessWindowStyle.Hidden;
+            try
+            {
+                using (Process p = Process.Start(info)) { p.WaitForExit(); return p.ExitCode == 0; }
+            }
+            catch (System.ComponentModel.Win32Exception) { return false; }   // the prompt was declined
+        }
+
+        // Runs one of the fetch scripts in tools\descargas (from VIctory-NVIDIA) in a window of its own, so its
+        // progress shows; true when it ended well.
+        public static bool Fetch(string here, string script, string to)
+        {
+            string path = Path.Combine(here, "tools", "descargas", script);
+            if (!File.Exists(path)) return false;
+            ProcessStartInfo info = new ProcessStartInfo("powershell.exe",
+                "-NoProfile -ExecutionPolicy Bypass -File \"" + path + "\" -To \"" + to + "\"");
+            info.UseShellExecute = false;
+            try
+            {
+                using (Process p = Process.Start(info)) { p.WaitForExit(); return p.ExitCode == 0; }
+            }
+            catch (Exception) { return false; }
+        }
+
+        public static bool FsrThere(string here)
+        {
+            string dir = Path.Combine(here, "fidelityfx");
+            return File.Exists(Path.Combine(dir, "amd_fidelityfx_loader_dx12.dll")) && File.Exists(Path.Combine(dir, "amd_fidelityfx_framegeneration_dx12.dll"));
+        }
+
+        public static bool Ask(IWin32Window owner, string text)
+        {
+            return MessageBox.Show(owner, text, "LowSpec-Hound", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+        }
     }
 
     class MainForm : ScaledForm
@@ -1472,14 +1609,14 @@ namespace Foxhound
                     if (exe != null) { store.Set("game_exe", Path.GetFullPath(exe)); store.Save(); }
                 }
             }
-            Text = "Foxhound";
+            Text = "LowSpec-Hound";
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Theme.Back;
             AutoScaleMode = AutoScaleMode.None;
             const int w = 600, x = 28;
-            Label head = Theme.Label("Foxhound", Theme.Head, Theme.Text);
+            Label head = Theme.Label("LowSpec-Hound", Theme.Head, Theme.Text);
             head.Location = new Point(x, 18);
             Label sub = Theme.Label("Runs your own copy of the title. No game files are included.", Theme.Small, Theme.Dim);
             sub.Location = new Point(x + 2, 56);
@@ -1584,9 +1721,10 @@ namespace Foxhound
             string exe = store.Get("game_exe", "");
             if (exe.Length == 0 || !File.Exists(exe))
             {
-                MessageBox.Show(this, "Welcome.\n\nChoose the folder that holds your own copy of the title (the folder with its .exe). It is asked once.", "Foxhound", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "Welcome.\n\nChoose the folder that holds your own copy of the title (the folder with its .exe). It is asked once.", "LowSpec-Hound", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 PickGame();
             }
+            if (!playAtOnce && File.Exists(store.Get("game_exe", ""))) LowSpecSetup();
             if (store.Get("shortcut_made", "0") != "1" && File.Exists(store.Get("game_exe", "")))
             {
                 if (MakeShortcut()) status.Text = "A shortcut to this launcher was put on the desktop.";
@@ -1602,6 +1740,58 @@ namespace Foxhound
                 if (Recommended.Ask(this, store, card, true)) { panel.Fill(); status.Text = "The recommended settings are set."; }
             }
             if (playAtOnce && File.Exists(store.Get("game_exe", ""))) Play();
+        }
+
+        // LowSpec-Hound, once: a cache folder beside the launcher, NVIDIA's DLSS files and AMD's FSR 3 files from their
+        // own GitHub (after asking), FSR 3 frame generation where the card has no DLSS frame generation, and Windows'
+        // longer wait before it resets the card (after asking; administrator prompt). The foxhound "Recommended"
+        // prompt is not shown: these are the settings tested on an 8 GB card (its button stays).
+        void LowSpecSetup()
+        {
+            if (store.Get("lowspec_setup", "0") == "1") return;
+            if (Settings.CacheDir(store).Length == 0)
+            {
+                string cache = Path.Combine(here, "cache");
+                try { Directory.CreateDirectory(cache); store.Set("cache_dir", cache); } catch (Exception) { }
+            }
+            if (Settings.StreamlineDir(store).Length == 0 && card.Nvidia)
+            {
+                FindStreamline();
+                if (Settings.StreamlineDir(store).Length == 0 && LowSpec.Ask(this,
+                    "DLSS: ¿descargar los archivos de NVIDIA (unos 70 MB) desde el GitHub oficial de NVIDIA?\n\n" +
+                    "No pueden venir dentro de LowSpec-Hound por su licencia; se guardan en la carpeta nvidia-sdk, junto a este programa. Se comprueba que estén firmados por NVIDIA.\n\n" +
+                    "DLSS: download NVIDIA's files (about 70 MB) from NVIDIA's own GitHub?"))
+                {
+                    status.Text = "Descargando los archivos de NVIDIA...";
+                    LowSpec.Fetch(here, "get-nvidia-sdks.ps1", Path.Combine(here, "nvidia-sdk"));
+                    FindStreamline();
+                }
+                if (Settings.StreamlineDir(store).Length > 0) store.Set("dlss", "balanced");
+            }
+            if (!LowSpec.FsrThere(here) && LowSpec.Ask(this,
+                "Generación de fotogramas AMD FSR 3 (el doble de fotogramas en pantalla, también en RTX 20 y 30): ¿descargar los archivos de AMD (unos 30 MB) desde el GitHub oficial de AMD?\n\n" +
+                "Se guardan en la carpeta fidelityfx, junto a este programa, y se comprueba que sean los probados.\n\n" +
+                "AMD FSR 3 frame generation: download AMD's files (about 30 MB) from AMD's own GitHub?"))
+            {
+                status.Text = "Descargando los archivos de AMD...";
+                LowSpec.Fetch(here, "get-amd-fsr.ps1", Path.Combine(here, "fidelityfx"));
+            }
+            // DLSS frame generation needs an RTX 40 or later: FSR 3 on the others.
+            bool dlssFrames = card.Rtx50 || Regex.IsMatch(card.Name, @"RTX\s*40\d\d");
+            if (LowSpec.FsrThere(here) && !dlssFrames && store.Get("framegen", "0") == "0") store.Set("framegen", "fsr");
+            if (!LowSpec.TdrSet() && LowSpec.Ask(this,
+                "¿Dar más margen a la tarjeta gráfica antes de que Windows la reinicie? (TdrDelay 10 s, TdrDdiDelay 20 s)\n\n" +
+                "Evita cierres con \"device removed\" en las cargas pesadas. Windows pedirá permiso de administrador y hará falta reiniciar el PC una vez.\n\n" +
+                "Give the card more time before Windows resets it? (administrator prompt, then restart once)"))
+            {
+                if (LowSpec.SetTdr()) MessageBox.Show(this, "Hecho. Reinicia el PC antes de jugar para que se aplique.\n\nDone. Restart the PC before playing.", "LowSpec-Hound", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            store.Set("recommended_asked", "1");
+            store.Set("lowspec_setup", "1");
+            store.Save();
+            ShowPaths();
+            panel.Fill();
+            status.Text = "Listo. Ready: press Play.";
         }
 
         void PickGame()
@@ -1624,7 +1814,7 @@ namespace Foxhound
                         status.Text = "";
                         return;
                     }
-                    if (MessageBox.Show(this, "The title's executable was not found in\n" + d.SelectedPath + "\n(nor one folder below). Choose another folder?", "Foxhound", MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) != DialogResult.Retry) return;
+                    if (MessageBox.Show(this, "The title's executable was not found in\n" + d.SelectedPath + "\n(nor one folder below). Choose another folder?", "LowSpec-Hound", MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) != DialogResult.Retry) return;
                 }
             }
         }
@@ -1651,7 +1841,7 @@ namespace Foxhound
 
         void FindStreamline()
         {
-            foreach (string guess in new string[] { Environment.GetEnvironmentVariable("VICTORY_STREAMLINE_DIR"), Path.Combine(here, "streamline") })
+            foreach (string guess in new string[] { Environment.GetEnvironmentVariable("VICTORY_STREAMLINE_DIR"), Path.Combine(here, "streamline"), Path.Combine(here, "nvidia-sdk") })
             {
                 if (string.IsNullOrEmpty(guess) || !Directory.Exists(guess)) continue;
                 string found = InterposerFolder(guess, 3);
@@ -1665,7 +1855,7 @@ namespace Foxhound
         {
             using (FolderBrowserDialog d = new FolderBrowserDialog())
             {
-                d.Description = "A folder for Foxhound's caches (translated shaders, pipelines: several GB). They are made again there on the next start (once). The old folder (" + Settings.DefaultCacheDir + " unless changed before) can then be deleted by hand. Choose the default folder to go back.";
+                d.Description = "A folder for LowSpec-Hound's caches (translated shaders, pipelines: several GB). They are made again there on the next start (once). The old folder (" + Settings.DefaultCacheDir + " unless changed before) can then be deleted by hand. Choose the default folder to go back.";
                 d.ShowNewFolderButton = true;
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 string chosen = Path.GetFullPath(d.SelectedPath);
@@ -1686,7 +1876,7 @@ namespace Foxhound
                 string found = InterposerFolder(d.SelectedPath, 3);
                 if (found == null)
                 {
-                    MessageBox.Show(this, "No sl.interposer.dll in that folder or below it.", "Foxhound", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(this, "No sl.interposer.dll in that folder or below it.", "LowSpec-Hound", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
                 store.Set("streamline_dir", found);
@@ -1701,11 +1891,11 @@ namespace Foxhound
         {
             try
             {
-                string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Foxhound.lnk");
+                string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "LowSpec-Hound.lnk");
                 IShellLinkW link = (IShellLinkW)new ShellLinkObject();
                 link.SetPath(Application.ExecutablePath);
                 link.SetWorkingDirectory(here);
-                link.SetDescription("Foxhound launcher");
+                link.SetDescription("LowSpec-Hound launcher");
                 ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Save(path, false);
                 return true;
             }
@@ -1723,9 +1913,9 @@ namespace Foxhound
             string exe = store.Get("game_exe", "");
             if (exe.Length == 0 || !File.Exists(exe)) { PickGame(); exe = store.Get("game_exe", ""); if (exe.Length == 0 || !File.Exists(exe)) return; }
             string memory = MemoryCheck.Warning();
-            if (memory != null && MessageBox.Show(this, memory, "Foxhound", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (memory != null && MessageBox.Show(this, memory, "LowSpec-Hound", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             bool fetchD3d12 = D3d12Check.Missing(here);
-            if (fetchD3d12 && MessageBox.Show(this, D3d12Check.Question, "Foxhound", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            if (fetchD3d12 && MessageBox.Show(this, D3d12Check.Question, "LowSpec-Hound", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
                 status.Text = "On Windows 10 the game needs Microsoft's Direct3D 12 runtime beside victory.exe.";
                 return;
@@ -1790,13 +1980,13 @@ namespace Foxhound
                     // The title 1.0.2.1 has 25,758 (before a first pass has counted them here).
                     if (total == 0) total = 25758;
                     int last = 0;
-                    Stage("Translating the title's shaders", "Once per version of Foxhound and set of switches: a few minutes.", -1, 0);
+                    Stage("Translating the title's shaders", "Once per version of LowSpec-Hound and set of switches: a few minutes.", -1, 0);
                     int code = RunTool("shaders \"" + Path.GetDirectoryName(exe) + "\"", toolEnv, prepLog, delegate(string line)
                     {
                         Match m = Regex.Match(line, @"^(\d+) shaders in the cache");
                         if (!m.Success) return;
                         last = int.Parse(m.Groups[1].Value);
-                        Stage("Translating the title's shaders", string.Format("{0:N0} shaders done, {1:0} s. Once per version of Foxhound and set of switches.", last, (DateTime.Now - began).TotalSeconds), last, total);
+                        Stage("Translating the title's shaders", string.Format("{0:N0} shaders done, {1:0} s. Once per version of LowSpec-Hound and set of switches.", last, (DateTime.Now - began).TotalSeconds), last, total);
                     });
                     if (cancelled) { Ui(delegate { BackToLauncher("Cancelled."); }); return; }
                     if (code != 0) { Ui(delegate { BackToLauncher("The shaders could not be translated (see prepare.log under Logs). Is the game folder right?"); }); return; }
@@ -1804,7 +1994,7 @@ namespace Foxhound
                     if (last > 0) { int t = last; Ui(delegate { store.Set("shader_total", t.ToString()); store.Save(); }); }
                 }
                 began = DateTime.Now;
-                Stage("Compiling pipelines", "Those earlier runs asked for. Seconds; much longer after an update of Foxhound or of the graphics driver.", -1, 0);
+                Stage("Compiling pipelines", "Those earlier runs asked for. Seconds; much longer after an update of LowSpec-Hound or of the graphics driver.", -1, 0);
                 int known = -1;
                 Ui(delegate { if (loading != null) loading.CanSkip(true); });
                 RunTool("warm", toolEnv, prepLog, delegate(string line)
@@ -1898,16 +2088,17 @@ namespace Foxhound
         void Start(string exe, string console, Dictionary<string, string> env)
         {
             if (cancelled) { BackToLauncher("Cancelled."); return; }
+            LowSpec.ApplyDistance(store);
             try
             {
                 // The last 8 logs are kept.
-                string[] old = Directory.GetFiles(Store.LogDir, "foxhound-*.log");
+                string[] old = Directory.GetFiles(Store.LogDir, "lowspec-hound-*.log");
                 Array.Sort(old, StringComparer.Ordinal);
                 for (int n = 0; n < old.Length - 7; n++) { try { File.Delete(old[n]); } catch (IOException) { } }
                 // A capture trigger left by an earlier run (the layer watches the file and does not remove it) would
                 // capture this run's first frame, and a run takes one capture: F2 then did nothing (2026-11-29).
                 try { File.Delete(Path.Combine(Settings.CaptureDir, "go")); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-                logPath = Path.Combine(Store.LogDir, "foxhound-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
+                logPath = Path.Combine(Store.LogDir, "lowspec-hound-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
                 log = new StreamWriter(logPath, false, new UTF8Encoding(false));
                 log.AutoFlush = true;
                 List<string> parts = new List<string>();
@@ -1985,6 +2176,8 @@ namespace Foxhound
             {
                 int code = 0;
                 try { code = game.ExitCode; } catch (InvalidOperationException) { }
+                // The first start makes the game's settings file: the reduced distance goes in for the next one.
+                LowSpec.ApplyDistance(store);
                 if (quitting) { Application.Exit(); return; }
                 BackToLauncher(window == IntPtr.Zero
                     ? "The title ended before its window appeared (code " + code + ")." + LastError() + " The rest is at the end of the newest log (Logs)."
@@ -2095,11 +2288,11 @@ namespace Foxhound
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             bool first;
-            using (Mutex one = new Mutex(true, "FoxhoundLauncher-7c1e", out first))
+            using (Mutex one = new Mutex(true, "LowSpec-HoundLauncher-7c1e", out first))
             {
                 if (!first)
                 {
-                    MessageBox.Show("Foxhound is running already (press F1 in the game for its settings).", "Foxhound", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show("LowSpec-Hound is running already (press F1 in the game for its settings).", "LowSpec-Hound", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 Application.Run(new MainForm(args));

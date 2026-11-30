@@ -1367,13 +1367,57 @@ pub(crate) fn read_from(layout: &victory_formats::texture::Layout, first: u32) -
     if layout.bytes_from(first) < layout.size { first } else { 0 }
 }
 
+/// Levels left off the top of big block-compressed textures the title fills
+/// (`VICTORY_TEXTURE_SKIP_LEVELS`, 0 to 2; unset or 0: none). LowSpec-Hound,
+/// for 8 GB cards: in the open world the queue of textures waiting for their
+/// host copy reached 14,000 slots on an RTX 3070 8 GB (black, rainbow and
+/// stand-in surfaces for minutes) with the card at its budget. One level
+/// less is a quarter of the bytes to read, detile, upload and keep, at half
+/// the resolution. Only colour data the title samples: BC formats of 2D
+/// textures of [`skip_min_side`] or more, never targets, depth or
+/// unordered-access textures, arrays or volumes.
+#[cfg(windows)]
+fn skip_levels() -> u32 {
+    static LEVELS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *LEVELS.get_or_init(|| skip_levels_of(std::env::var("VICTORY_TEXTURE_SKIP_LEVELS").ok().as_deref()))
+}
+
+#[cfg(any(windows, test))]
+fn skip_levels_of(value: Option<&str>) -> u32 {
+    value.and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0).min(2)
+}
+
+/// The longer side from which a texture loses [`skip_levels`] levels
+/// (`VICTORY_TEXTURE_SKIP_MIN`, texels; 1024 unless set, 256 at least):
+/// smaller ones are few bytes, and often what a close look shows.
+#[cfg(windows)]
+fn skip_min_side() -> u64 {
+    static SIDE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *SIDE.get_or_init(|| {
+        std::env::var("VICTORY_TEXTURE_SKIP_MIN")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(1024)
+            .max(256)
+    })
+}
+
+/// The first level a view that starts at `first` gets of a texture whose
+/// longer side is `side` texels, in a format of `block`-texel blocks, with
+/// `skip` levels left off big textures ([`skip_levels`]) from `min_side` on.
+#[cfg(any(windows, test))]
+fn skipped_first(first: u32, side: u64, block: u32, skip: u32, min_side: u64) -> u32 {
+    if skip > 0 && block > 1 && side >= min_side { first.max(skip) } else { first }
+}
+
 /// The level a host copy begins at for views that start at `first`: one the
 /// host can have as a texture's level 0 ([`read_from`]; block-compressed
 /// formats in whole blocks).
 #[cfg(windows)]
 fn base_level(desc: &ResourceDesc, first: u32) -> u32 {
     const TEXTURE_2D: u32 = 3;
-    if first == 0
+    let skip = skip_levels();
+    if (first == 0 && skip == 0)
         || !fills(desc)
         || desc.dimension != TEXTURE_2D
         || desc.depth_or_array_size != 1
@@ -1387,6 +1431,11 @@ fn base_level(desc: &ResourceDesc, first: u32) -> u32 {
     };
     let layout = &t.planes[0].layout;
     if layout.desc.swizzle.xor() {
+        return 0;
+    }
+    let side = desc.width.max(u64::from(desc.height));
+    let first = skipped_first(first, side, layout.desc.block, skip, skip_min_side());
+    if first == 0 {
         return 0;
     }
     let block = u64::from(layout.desc.block.max(1));
@@ -3945,6 +3994,22 @@ pub(crate) fn test_buffer(width: u64) -> This {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn big_block_compressed_textures_lose_their_top_levels_when_asked() {
+        // Off unless set, and at most two levels.
+        assert_eq!((skip_levels_of(None), skip_levels_of(Some("0"))), (0, 0));
+        assert_eq!((skip_levels_of(Some("1")), skip_levels_of(Some(" 2 ")), skip_levels_of(Some("5"))), (1, 2, 2));
+        assert_eq!(skip_levels_of(Some("many")), 0);
+        // A 2048 BC texture viewed from level 0 starts at level 1; a view that
+        // already starts lower keeps its own level.
+        assert_eq!(skipped_first(0, 2048, 4, 1, 1024), 1);
+        assert_eq!(skipped_first(3, 2048, 4, 1, 1024), 3);
+        // Small, uncompressed, or with the switch off: as before.
+        assert_eq!(skipped_first(0, 512, 4, 1, 1024), 0);
+        assert_eq!(skipped_first(0, 2048, 1, 1, 1024), 0);
+        assert_eq!(skipped_first(0, 2048, 4, 0, 1024), 0);
+    }
 
     /// A mipped BC texture in the PC's memory that the card reads
     /// ([`textures_in_pc`]): the runtime takes the heap (custom, no CPU

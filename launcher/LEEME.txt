@@ -1,0 +1,25 @@
+﻿LowSpec-Hound - foxhound para PCs de 8 GB de VRAM y 16 GB de RAM
+No incluye nada del juego: necesitas tu propia copia.
+Guía completa y problemas: https://github.com/11izann/LowSpec-Hound
+
+CÓMO EMPEZAR
+1. (Una vez) Archivo de paginación de 32 GB y reinicio. Lo explica la guía.
+2. Abre LowSpec-Hound.exe y elige la carpeta de tu copia del juego.
+3. Acepta las preguntas del primer arranque:
+   - descargar DLSS (archivos de NVIDIA) y FSR 3 (archivos de AMD) de sus webs oficiales;
+   - dar más margen a la gráfica (pide permiso de administrador; reinicia el PC una vez).
+4. Pulsa Play.
+
+El lanzador ya viene ajustado para 8 GB / 16 GB: Series S, DLSS Balanced, FSR 3 2x,
+texturas en calidad reducida y distancia de detalle reducida (se aplica sola).
+La primera vez traduce los shaders (unos minutos); en "Compiling pipelines" puedes
+pulsar Skip para jugar ya.
+
+QUICK START (English)
+1. Set a 32 GB page file and restart (once).
+2. Open LowSpec-Hound.exe and choose the folder of your copy of the game.
+3. Accept the first-start questions (NVIDIA and AMD files from their own GitHub; card timeout).
+4. Press Play.
+
+Créditos / Credits: foxhound (readmet3xt-lab), VIctory (Marvisak), VIctory-NVIDIA y sus colaboradores.
+Licencia / Licence: GPL-3.0-or-later (LICENSE). Código fuente / source: el repositorio.
