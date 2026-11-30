@@ -1,9 +1,8 @@
 name: CI
 
+# LowSpec-Hound: run by hand for now (Actions tab, "Run workflow"); upstream ran it on every push.
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read

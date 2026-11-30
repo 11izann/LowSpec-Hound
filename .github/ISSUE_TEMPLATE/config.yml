@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Solución de problemas / Troubleshooting
+    url: https://github.com/11izann/LowSpec-Hound/blob/main/docs/troubleshooting.md
+    about: Mira aquí antes de abrir un issue. Most common problems are answered here.
+  - name: foxhound (proyecto original / upstream)
+    url: https://github.com/readmet3xt-lab/foxhound
+    about: Fallos de la capa que no sean de PCs de poca memoria. Layer bugs not specific to low-memory PCs.
