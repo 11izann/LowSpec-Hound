@@ -17,7 +17,7 @@ Do not attach game files or links to copies of the game.
 
 
 **Versión de LowSpec-Hound / Release**
-<!-- p. ej. v0.8.1-lowspec.1 -->
+<!-- p. ej. v0.8.2-lowspec.1 -->
 
 **Tu PC / Your PC**
 - Gráfica / GPU (y VRAM):
@@ -27,11 +27,12 @@ Do not attach game files or links to copies of the game.
 - Archivo de paginación / Page file:
 
 **Ajustes del lanzador / Launcher settings**
-<!-- Resolution, DLSS, Frame Generation, Texture loading -->
+<!-- Resolution, DLSS, Frame Generation, Texture loading, Texture quality, Draw distance -->
 
-**¿Aplicaste la distancia? / Distance script used?**
-- [ ] `tools\distancia\APLICAR-DISTANCIA.bat`
+**Ajustes de LowSpec-Hound / LowSpec-Hound settings**
+- [ ] Draw distance: Reduced
+- [ ] Texture quality: Reduced
 
 **Logs** (arrástralos aquí / drag them here)
-- [ ] El `foxhound-<fecha>.log` más reciente de `%LOCALAPPDATA%\foxhound\logs`
+- [ ] El `lowspec-hound-<fecha>.log` más reciente de `%LOCALAPPDATA%\LowSpec-Hound\logs` (botón **Logs** del lanzador)
 - [ ] `%LOCALAPPDATA%\victory\data\7952987A\crashes.log` (si existe)
