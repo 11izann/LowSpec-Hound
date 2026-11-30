@@ -481,9 +481,9 @@ namespace Foxhound
                     new string[] { "Reduced: big textures at half size (8 GB cards)", "Full (every texture at full size)" },
                     "Reduced: textures of 1024 pixels or more are loaded from their second level (half the width and height, a quarter of the memory). They reach the card sooner and take less of it: fewer black, rainbow or blue surfaces in the open world on 8 GB cards. Full: as the game ships them."),
                 new Opt("distance", "Draw distance", false, "reduced",
-                    new string[] { "reduced", "game" },
-                    new string[] { "Reduced (8 GB cards / 16 GB RAM)", "The game's own" },
-                    "Reduced: the game's own settings file gets a shorter detail distance, less grass and fewer small far objects (lodScale 0.6, grassLod 0.3, smallCullThreshold 2.0) before each start; the original is kept beside it. This is what let an RTX 3070 8 GB with 16 GB of RAM play an hour without running out of memory. The game's own: the original file is put back."),
+                    new string[] { "reduced", "low", "game" },
+                    new string[] { "Reduced (8 GB cards / 16 GB RAM)", "Low (more fps on 6-core CPUs, plainer far away)", "The game's own" },
+                    "Reduced: the game's own settings file gets a shorter detail distance, less grass and fewer small far objects (lodScale 0.6, grassLod 0.3, smallCullThreshold 2.0) before each start; the original is kept beside it. This is what let an RTX 3070 8 GB with 16 GB of RAM play an hour without running out of memory. Low: shorter still (0.4, 0.1, 3.0): fewer things drawn, so less for the processor to copy each frame. The game's own: the original file is put back."),
                 new Opt("water", "Water", false, "light",
                     new string[] { "light", "nopatches" },
                     new string[] { "With its light (dark patches can show)", "No dark patches (darker water, faster)" },
@@ -1445,13 +1445,12 @@ namespace Foxhound
     // LowSpec-Hound: what an 8 GB card with 16 GB of RAM needs, done by the launcher instead of by hand.
     static class LowSpec
     {
-        // The game's own settings file holds these; on an RTX 3070 8 GB with 16 GB of RAM the values here gave an
-        // hour of play with no out-of-memory failure (the game's: 1.0, 0.8 and 1.0).
-        static readonly string[,] Distance = {
-            { "lodScale", "0.600000" },
-            { "grassLod", "0.300000" },
-            { "smallCullThreshold", "2.000000" },
-        };
+        // The game's own settings file holds these; on an RTX 3070 8 GB with 16 GB of RAM "reduced" gave an hour of
+        // play with no out-of-memory failure (the game's: 1.0, 0.8 and 1.0). "low" is for a processor at its limit:
+        // in the city the layer spent 25-45 ms a frame copying 60-95 MB of the title's buffers for ~5,800 draws.
+        static readonly string[] Keys = { "lodScale", "grassLod", "smallCullThreshold" };
+        static readonly string[] Reduced = { "0.600000", "0.300000", "2.000000" };
+        static readonly string[] Low = { "0.400000", "0.100000", "3.000000" };
 
         // The data folder of the profile chosen (Settings.Environment_ gives profiles 2-4 a folder of their own).
         static string DataDir(Store s)
@@ -1481,7 +1480,9 @@ namespace Foxhound
         // original kept beside it as settings.xml.original; or, with the game's own distance, the original back.
         public static string ApplyDistance(Store s)
         {
-            bool reduce = s.Get("distance", "reduced") == "reduced";
+            string mode = s.Get("distance", "reduced");
+            bool reduce = mode != "game";
+            string[] values = mode == "low" ? Low : Reduced;
             int done = 0;
             foreach (string f in SettingsFiles(s))
             {
@@ -1496,8 +1497,8 @@ namespace Foxhound
                     if (!File.Exists(original)) File.Copy(f, original);
                     string text = File.ReadAllText(f);
                     string changed = text;
-                    for (int n = 0; n < Distance.GetLength(0); n++)
-                        changed = Regex.Replace(changed, "<" + Distance[n, 0] + " value=\"[^\"]*\"", "<" + Distance[n, 0] + " value=\"" + Distance[n, 1] + "\"");
+                    for (int n = 0; n < Keys.Length; n++)
+                        changed = Regex.Replace(changed, "<" + Keys[n] + " value=\"[^\"]*\"", "<" + Keys[n] + " value=\"" + values[n] + "\"");
                     if (changed != text) File.WriteAllText(f, changed, new UTF8Encoding(false));
                     done++;
                 }
@@ -1505,7 +1506,7 @@ namespace Foxhound
                 catch (UnauthorizedAccessException) { }
             }
             if (done == 0) return reduce ? "The reduced draw distance is set after the game's first start (it makes its settings file then)." : "";
-            return reduce ? "Draw distance: reduced." : "Draw distance: the game's own.";
+            return reduce ? "Draw distance: " + mode + "." : "Draw distance: the game's own.";
         }
 
         // Windows' wait before it resets a card that does not answer (TDR, 2 s unless set): 10 and 20 s here
