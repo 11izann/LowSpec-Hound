@@ -1481,7 +1481,7 @@ namespace Foxhound
         // original kept beside it as settings.xml.original; or, with the game's own distance, the original back.
         public static string ApplyDistance(Store s)
         {
-            bool reduce = s.Get("distance", "reduced") == "reduced";
+            bool reduce = s.Get("distance", "reduced") != "game";   // (a value of an older build counts as reduced)
             int done = 0;
             foreach (string f in SettingsFiles(s))
             {

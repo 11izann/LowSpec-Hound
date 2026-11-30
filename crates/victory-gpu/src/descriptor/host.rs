@@ -483,6 +483,18 @@ fn neutral() -> Option<&'static ID3D12Resource> {
         .as_ref()
 }
 
+/// Whether a slot made null again ([`HostHeap::unmake`]: its texture let go,
+/// or the slot gone stale) shows the neutral gray stand-in when its view was a
+/// 2D texture's or an array's (`VICTORY_UNMAKE_NEUTRAL=0`: a null view, as in
+/// foxhound). A null view reads zeros, which a material stored as YCoCg turns
+/// into bright green: whole cars drew lime green in the open world on an RTX
+/// 3070 8 GB (LowSpec-Hound, 2026-12-01). VIctory-NVIDIA c9c53541 made the
+/// same change for its 8 GB cards.
+fn unmake_neutral() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_UNMAKE_NEUTRAL").is_none_or(|v| v != "0"))
+}
+
 /// Makes the descriptor of [`neutral`] for a slot of `view` at `at`, if the
 /// view is a 2D texture's or an array's; else a null one of its kind.
 fn neutral_for(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<ID3D12Resource> {
@@ -3493,7 +3505,9 @@ impl HostHeap {
     }
 
     /// Makes host slot `index` null again, as it is before its view is
-    /// made: a null view of the kind it held. Under its lock ([`Made`]).
+    /// made: a null view of the kind it held, or for a 2D texture or array
+    /// the neutral gray stand-in ([`neutral_for`], [`unmake_neutral`]).
+    /// Under its lock ([`Made`]).
     fn unmake(&self, index: u32) {
         self.quick_is(index, 0);
         let Some(key) = self.made.get(index) else {
@@ -3503,14 +3517,21 @@ impl HostHeap {
         if key == 0 {
             return;
         }
-        match view_at(key as u32, (key >> 32) as u32) {
-            Some(view) => null_for(&view, self.at(index)),
-            None => null_view(self.at(index)),
-        }
+        let kept = match view_at(key as u32, (key >> 32) as u32) {
+            Some(view) if unmake_neutral() => neutral_for(&view, self.at(index)),
+            Some(view) => {
+                null_for(&view, self.at(index));
+                None
+            }
+            None => {
+                null_view(self.at(index));
+                None
+            }
+        };
         self.put(index);
         self.clear_twin(index);
         self.write_stride(index, 0);
-        self.keep(index, None);
+        self.keep(index, kept);
     }
 
     /// The slots [`HostHeap::note_buffer`] found stale for slot `index`, with
