@@ -683,14 +683,35 @@ fn dump_input(index: u32, context: Context) {
 }
 
 /// Starts the decoding thread on the first enabled voice, and has it fill
-/// rings now: a voice just enabled or read from.
+/// rings now: a voice just enabled or read from. The thread runs at
+/// `VICTORY_XMA_PRIORITY=<-2..2>` (not given: 2, the highest). The GPU's
+/// helper and submission threads run above normal
+/// (`VICTORY_HELPER_PRIORITY=1`), and on processors of 6 to 8 cores they
+/// starved the decoder at normal priority: a voice's output ring ran dry and
+/// the audio stuttered (VIctory-NVIDIA #1970 and 867a1534, which put it at
+/// the helpers' level). Above them it always gets its turn; its work is a few
+/// small blocks every 2 ms, so it takes little from them. LowSpec-Hound:
+/// with the helpers at normal priority an RTX 3070 / i5-10400F PC heard far
+/// fewer cuts, at the cost of more long frames, so the decoder goes above
+/// the helpers instead.
 fn wake_decoder() {
     static DECODER: OnceLock<std::thread::Thread> = OnceLock::new();
     DECODER
         .get_or_init(|| {
+            let priority = std::env::var("VICTORY_XMA_PRIORITY")
+                .ok()
+                .and_then(|v| v.trim().parse::<i32>().ok())
+                .map_or(2, |p| p.clamp(-2, 2));
+            tracing::info!(priority, "XMA decoder: thread (VICTORY_XMA_PRIORITY)");
             std::thread::Builder::new()
                 .name("victory XMA decoder".into())
-                .spawn(|| {
+                .spawn(move || {
+                    #[cfg(windows)]
+                    if priority != 0 {
+                        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
+                        // SAFETY: this thread's own priority.
+                        unsafe { SetThreadPriority(GetCurrentThread(), priority) };
+                    }
                     loop {
                         xma().pump();
                         // A 256-byte output block lasts 2.7 ms at 48 kHz mono.
