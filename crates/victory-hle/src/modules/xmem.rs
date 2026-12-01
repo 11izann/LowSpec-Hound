@@ -1380,7 +1380,13 @@ fn alias_as(to: u64, from: u64, len: u64, runs_in_one: bool, lazy: bool) -> bool
     // before the views, as there).
     let _changing = victory_gpu::title_memory_remapping();
     let mut physical = physical();
-    unmap(&mut physical, to, len);
+    alias_held(&mut physical, to, from, len, runs_in_one, lazy)
+}
+
+/// [`alias_as`] with the change of mapping and [`PHYSICAL`] held by the caller
+/// (from trustno1-coder/VIctory-NVIDIA #3850, for [`alias_all`]).
+fn alias_held(physical: &mut Physical, to: usize, from: usize, len: usize, runs_in_one: bool, lazy: Option<Soft>) -> bool {
+    unmap(physical, to, len);
     if from == 0 {
         return true;
     }
@@ -1391,7 +1397,7 @@ fn alias_as(to: u64, from: u64, len: u64, runs_in_one: bool, lazy: bool) -> bool
             let Some(slice) = physical.slice_at(from + k) else {
                 return false;
             };
-            if !place(&mut physical, to + k, PAGE, slice, lazy) {
+            if !place(physical, to + k, PAGE, slice, lazy) {
                 return false;
             }
         }
@@ -1424,8 +1430,8 @@ fn alias_as(to: u64, from: u64, len: u64, runs_in_one: bool, lazy: bool) -> bool
             let base = to + k * PAGE;
             let len = run * PAGE;
             let one = run > 1
-                && if one_placeholder(&mut physical, base, len) {
-                    if !map(&mut physical, base, len, slices[k].clone()) {
+                && if one_placeholder(physical, base, len) {
+                    if !map(physical, base, len, slices[k].clone()) {
                         return false;
                     }
                     true
@@ -1434,11 +1440,11 @@ fn alias_as(to: u64, from: u64, len: u64, runs_in_one: bool, lazy: bool) -> bool
                     // one placeholder the title reserved, which is cut there
                     // (else nothing is changed, and it goes page by page).
                     (k..k + run).all(|page| !physical.holes.contains_key(&(to + page * PAGE)))
-                        && map_as(&mut physical, base, len, slices[k].clone(), true)
+                        && map_as(physical, base, len, slices[k].clone(), true)
                 };
             if !one {
                 for page in k..k + run {
-                    if !map(&mut physical, to + page * PAGE, PAGE, slices[page].clone()) {
+                    if !map(physical, to + page * PAGE, PAGE, slices[page].clone()) {
                         return false;
                     }
                 }
@@ -1448,7 +1454,7 @@ fn alias_as(to: u64, from: u64, len: u64, runs_in_one: bool, lazy: bool) -> bool
         return found;
     }
     for (k, slice) in slices.into_iter().enumerate() {
-        if !place(&mut physical, to + k * PAGE, PAGE, slice, lazy) {
+        if !place(physical, to + k * PAGE, PAGE, slice, lazy) {
             return false;
         }
     }
@@ -1533,6 +1539,9 @@ pub fn map_aliases(ranges: &[(u64, u64, u64)]) -> bool {
     let _costed = Costed::begin(None);
     lift_thread();
     if side_by_side() <= 1 {
+        if map_once() {
+            return alias_all(ranges, alias_runs(), soft_views() & SOFT_COPIES != 0);
+        }
         return ranges.iter().all(|&(to, from, len)| alias(to, from, len));
     }
     // By the page: the address, and the one whose page it is to show.
@@ -1568,6 +1577,108 @@ pub fn map_aliases(ranges: &[(u64, u64, u64)]) -> bool {
         ok &= change(&mut physical, ops);
     }
     ok
+}
+
+/// Whether a page-mapping copy of many ranges ([`map_aliases`], one mapping
+/// thread) takes the locks once for all of them rather than once a range
+/// (`VICTORY_MAP_ONCE`; on in LowSpec-Hound unless `=0`, opt-in in
+/// trustno1-coder/VIctory-NVIDIA #3850 by duckey-dev).
+///
+/// While the title streams, its render thread stood in such copies up to 64 ms
+/// a call (433 ms in 3.2 s of a timeline), every other title thread waiting for
+/// it. Each range (and each page mapped from one constant page, which comes as
+/// a range of its own) took the change of mapping
+/// (`victory_gpu::title_memory_remapping`, which waits for every read of title
+/// memory in place to end) and [`PHYSICAL`] again. With it: both once for the
+/// whole call, and the pages mapped from one constant page side by side
+/// unmapped as one range ([`alias_constant`]). Each range is done as
+/// [`alias_held`] did it alone, in order; the first that fails ends the call,
+/// as before. Measured there: a worst frame while streaming of 143 ms against
+/// 181 ms in one pair of runs (an upper bound of 170-210 against 300-555 on an
+/// older tree); the time is mostly the mapping itself, not the locks.
+///
+/// What it costs: the readers of title memory in place wait for the whole call
+/// where they waited for a range of it.
+fn map_once() -> bool {
+    static ON: LazyLock<bool> = LazyLock::new(|| {
+        let on = std::env::var_os("VICTORY_MAP_ONCE").is_none_or(|v| v != "0");
+        tracing::info!(on, "page-mapping copies take their locks once a call (VICTORY_MAP_ONCE=0: a range at a time)");
+        on
+    });
+    *ON
+}
+
+/// A range of a page-mapping copy for [`alias_all`]: `len` bytes at `to` to
+/// show what `from` shows (0: unmapped); `constant`: every page of it shows the
+/// one page at `from`.
+struct Alias {
+    to: usize,
+    from: usize,
+    len: usize,
+    constant: bool,
+}
+
+/// `ranges` as [`alias_all`] does them: in order, with pages side by side
+/// mapped from one and the same page joined into one range.
+fn aliases_of(ranges: &[(u64, u64, u64)]) -> Vec<Alias> {
+    let mut out: Vec<Alias> = Vec::with_capacity(ranges.len());
+    for &(to, from, len) in ranges {
+        let (to, from, len) = (to as usize, from as usize, len as usize);
+        if len == PAGE
+            && from != 0
+            && let Some(last) = out.last_mut()
+            && last.from == from
+            && last.to.checked_add(last.len) == Some(to)
+            && (last.constant || last.len == PAGE)
+        {
+            last.len += PAGE;
+            last.constant = true;
+            continue;
+        }
+        out.push(Alias { to, from, len, constant: false });
+    }
+    out
+}
+
+/// [`map_aliases`] with [`map_once`]: the change of mapping and [`PHYSICAL`]
+/// taken once, then each range as [`alias_as`] does it alone, in order, until
+/// one fails.
+fn alias_all(ranges: &[(u64, u64, u64)], runs_in_one: bool, lazy: bool) -> bool {
+    let lazy = lazy.then_some(Soft::NotedCopies);
+    let aliases = aliases_of(ranges);
+    if aliases.is_empty() {
+        return true;
+    }
+    let _busy = Busy::begin();
+    // As one range takes them ([`alias_as`]): the change first, then the views.
+    let _changing = victory_gpu::title_memory_remapping();
+    let mut physical = physical();
+    aliases.iter().all(|one| match one.constant {
+        true => alias_constant(&mut physical, one.to, one.from, one.len / PAGE, lazy),
+        false => alias_held(&mut physical, one.to, one.from, one.len, runs_in_one, lazy),
+    })
+}
+
+/// `n` pages from `to` on to show the one page at `from`, as `n` ranges of a
+/// page each would ([`alias_held`]), with the locks held: unmapped side by side
+/// as one range (a view over several of them goes in one unmapping, not cut
+/// down a page at a time), then each given its own view of the page.
+fn alias_constant(physical: &mut Physical, to: usize, from: usize, n: usize, lazy: Option<Soft>) -> bool {
+    let len = n * PAGE;
+    // The page among the destinations: a page after the other, as they came.
+    if from < to + len && to < from + PAGE {
+        return (0..n).all(|k| alias_held(physical, to + k * PAGE, from, PAGE, false, lazy));
+    }
+    let Some(slice) = physical.slice_at(from) else {
+        // As page by page: each page unmapped, and the call fails.
+        unmap(physical, to, len);
+        return false;
+    };
+    unmap(physical, to, len);
+    if super::dstorage::stream_log::on() {
+        MAPPING[15].fetch_add(n as u64, Ordering::Relaxed);
+    }
+    (0..n).all(|k| place(physical, to + k * PAGE, PAGE, slice.clone(), lazy))
 }
 
 /// Maps (page number not 0) or unmaps each address; false if a page is not

@@ -154,8 +154,17 @@ fn memory(host: &Host, size: u64) -> Option<Memory> {
         }
     }
     // By doubles, so that the next of about this size finds it: what
-    // submissions send differs from frame to frame.
-    let size = size.max(8 << 20).next_power_of_two();
+    // submissions send differs from frame to frame. With [`load_sized`], from
+    // 64 MiB up in 64 MiB steps, and past [`KEEP_MOST`] at its own size in
+    // 64 KiB steps: a world load's one submission of 2,112 MiB was made at
+    // 4 GiB by doubles (trustno1-coder/VIctory-NVIDIA #3994).
+    let size = if !load_sized() || size <= 64 << 20 {
+        size.max(8 << 20).next_power_of_two()
+    } else if size <= KEEP_MOST {
+        size.next_multiple_of(64 << 20)
+    } else {
+        size.next_multiple_of(64 << 10)
+    };
     let mapped = if on_card() { host.mapped_card_buffer(size, false) } else { None };
     let (buffer, data) = match mapped {
         Some(made) => made,
@@ -175,11 +184,76 @@ fn memory(host: &Host, size: u64) -> Option<Memory> {
 
 /// The submission has run.
 pub(super) fn give_back(memory: Memory) {
-    let mut spare = SPARE.lock().unwrap_or_else(|e| e.into_inner());
-    spare.push(memory);
-    spare.sort_by_key(|m| std::cmp::Reverse(m.size));
-    while spare.iter().map(|m| m.size).sum::<u64>() > kept() {
-        spare.remove(0);
+    // Memory past `KEEP_MOST` (a world load's sends) is never kept: let go
+    // as soon as its submission has run, off this thread.
+    if load_sized() && memory.size > KEEP_MOST {
+        let_go(vec![memory]);
+        return;
+    }
+    let mut gone = Vec::new();
+    {
+        let mut spare = SPARE.lock().unwrap_or_else(|e| e.into_inner());
+        spare.push(memory);
+        spare.sort_by_key(|m| std::cmp::Reverse(m.size));
+        while spare.iter().map(|m| m.size).sum::<u64>() > kept() {
+            gone.push(spare.remove(0));
+        }
+    }
+    // Outside the spares' lock, and with [`load_sized`] on a thread of its
+    // own: letting go of an upload buffer of hundreds of MB is the system
+    // taking its pages back, which held the submitting thread.
+    if !gone.is_empty() {
+        let_go(gone);
+    }
+}
+
+/// The largest send memory kept for later submissions, bytes (with
+/// [`load_sized`]).
+const KEEP_MOST: u64 = 256 << 20;
+
+/// Whether send memory is made by need past 64 MiB, never kept past
+/// [`KEEP_MOST`], and let go off the submitting thread
+/// (`VICTORY_SEND_LOAD_SIZED`; on in LowSpec-Hound unless `=0`, from
+/// trustno1-coder/VIctory-NVIDIA #3994 by Lyrnc). On a 16 GB PC a world load
+/// made a 4 GiB upload buffer for 2.1 GB of sends and kept the PC's memory
+/// short while the world streamed in.
+fn load_sized() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var_os("VICTORY_SEND_LOAD_SIZED").is_none_or(|v| v != "0");
+        tracing::info!(on, "submission send memory by need past 64 MiB, none kept past 256 MiB, let go off the submitting thread (VICTORY_SEND_LOAD_SIZED=0: as before)");
+        on
+    })
+}
+
+/// Drops `gone` on a thread that does only that (started on first use); in
+/// place if it cannot be started, or without [`load_sized`].
+fn let_go(gone: Vec<Memory>) {
+    use std::sync::mpsc::{Sender, channel};
+    static DROPPER: OnceLock<Option<Mutex<Sender<Vec<Memory>>>>> = OnceLock::new();
+    if !load_sized() {
+        drop(gone);
+        return;
+    }
+    let dropper = DROPPER.get_or_init(|| {
+        let (send, receive) = channel::<Vec<Memory>>();
+        std::thread::Builder::new()
+            .name("victory-send-free".into())
+            .spawn(move || {
+                while let Ok(gone) = receive.recv() {
+                    drop(gone);
+                }
+            })
+            .ok()
+            .map(|_| Mutex::new(send))
+    });
+    match dropper {
+        Some(send) => {
+            if let Err(back) = send.lock().unwrap_or_else(|e| e.into_inner()).send(gone) {
+                drop(back.0);
+            }
+        }
+        None => drop(gone),
     }
 }
 

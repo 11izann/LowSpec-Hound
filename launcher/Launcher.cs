@@ -480,10 +480,10 @@ namespace Foxhound
                     new string[] { "potato", "reduced", "full" },
                     new string[] { "Potato: quarter size, the fastest (blurry)", "Reduced: big textures at half size (8 GB cards)", "Full (every texture at full size)" },
                     "Potato: textures of 512 pixels or more are loaded from their third level (a quarter of the width and height, a sixteenth of the memory): the least for the card, the PC's memory and the processor's copies, and blurry up close. Reduced: textures of 1024 pixels or more from their second level (half the width and height, a quarter of the memory): fewer black, rainbow or blue surfaces on 8 GB cards. Full: as the game ships them."),
-                new Opt("memory", "Memory hand-back", false, "on",
+                new Opt("memory", "Memory hand-back", false, "off",
                     new string[] { "on", "off" },
-                    new string[] { "On: untouched memory back to Windows (16 GB PCs)", "Off: the game keeps all it took" },
-                    "On: the part of the game's memory it does not touch is handed back to Windows when the PC runs short of free memory (under a tenth of it, 3 GB at least) and when the game holds more than two fifths of the PC's memory, never while pipelines are being made (from VIctory-Neo). Each time is written in the log. Off: the game keeps everything, as before."),
+                    new string[] { "On: untouched memory back to Windows (32 GB PCs; slower on 16 GB)", "Off: the game keeps all it took" },
+                    "On: the part of the game's memory it does not touch is handed back to Windows when the PC runs short of free memory (under a tenth of it, 3 GB at least) and when the game holds more than two fifths of the PC's memory, never while pipelines are being made (from VIctory-Neo). Each time is written in the log. On a 16 GB PC it ran every half minute and cost a quarter of the frame rate (2026-12-01). Off: the game keeps everything, as before."),
                 new Opt("distance", "Draw distance", false, "reduced",
                     new string[] { "reduced", "game" },
                     new string[] { "Reduced (8 GB cards / 16 GB RAM)", "The game's own" },
@@ -576,7 +576,7 @@ namespace Foxhound
         // whether the shaders are gone through again.
         public static readonly string[] NotOfShaders = {
             "VICTORY_DLSS", "VICTORY_DLSS_MODE", "VICTORY_FRAMEGEN", "VICTORY_STREAMLINE_DIR", "VICTORY_VRAM_BUDGET_MB",
-            "VICTORY_FRAME_INTERVAL_MS", "VICTORY_RECORD", "VICTORY_PANEL", "VICTORY_TEXSPK_PASS_MS", "VICTORY_CARD_AWAKE", "VICTORY_FILL_TITLE", "VICTORY_PLACED_READS", "VICTORY_TEXTURE_SKIP_LEVELS", "VICTORY_TEXTURE_SKIP_MIN", "VICTORY_THIN_THREADS", "VICTORY_LOW_MEMORY", "VICTORY_TRIM", "VICTORY_TRIM_MB", "VICTORY_TRIM_SET_MB", "VICTORY_LOG", "VICTORY_GAME_DIR", "VICTORY_LEVELS_ON_DEMAND", "VICTORY_RIPE_BLOCKS",
+            "VICTORY_FRAME_INTERVAL_MS", "VICTORY_RECORD", "VICTORY_PANEL", "VICTORY_TEXSPK_PASS_MS", "VICTORY_CARD_AWAKE", "VICTORY_FILL_TITLE", "VICTORY_PLACED_READS", "VICTORY_TEXTURE_SKIP_LEVELS", "VICTORY_TEXTURE_SKIP_MIN", "VICTORY_THIN_THREADS", "VICTORY_LOW_MEMORY", "VICTORY_TRIM", "VICTORY_TRIM_MB", "VICTORY_TRIM_SET_MB", "VICTORY_MAP_ONCE", "VICTORY_SEND_LOAD_SIZED", "VICTORY_LOG", "VICTORY_GAME_DIR", "VICTORY_LEVELS_ON_DEMAND", "VICTORY_RIPE_BLOCKS",
             "VICTORY_AMBIENT", "VICTORY_AMBIENT_AIR", "VICTORY_AMBIENT_SPECULAR", "VICTORY_DISPLAY", "VICTORY_LAUNCHER_KEYS", "VICTORY_CONTROLS_FILE",
             "VICTORY_PLACED_ORDER", "VICTORY_FRAMEGEN_FRAMES", "VICTORY_DATA_DIR", "VICTORY_GAMERTAG", "VICTORY_TEARING", "VICTORY_FSR_FRAMEGEN", "VICTORY_LEAVE_OUT", "VICTORY_HELPER_PRIORITY", "VICTORY_FG_RECT", "VICTORY_FG_BARS_CLEAR",
         };
@@ -639,7 +639,7 @@ namespace Foxhound
             // LowSpec-Hound: big block-compressed textures from their second level (resource::skip_levels).
             if (s.Get("texquality", "reduced") == "reduced") env["VICTORY_TEXTURE_SKIP_LEVELS"] = "1";
             if (s.Get("texquality", "reduced") == "potato") { env["VICTORY_TEXTURE_SKIP_LEVELS"] = "2"; env["VICTORY_TEXTURE_SKIP_MIN"] = "512"; }
-            if (s.Get("memory", "on") == "off") env["VICTORY_LOW_MEMORY"] = "0";
+            if (s.Get("memory", "off") == "off") env["VICTORY_LOW_MEMORY"] = "0";
             env["VICTORY_AMBIENT"] = s.Get("ambient", "0.8");
             env["VICTORY_DISPLAY"] = s.Get("display", "fullscreen");
             // Water without its tiled light (the two programs that leave black tiles on NVIDIA).
