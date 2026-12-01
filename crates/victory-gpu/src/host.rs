@@ -11317,6 +11317,43 @@ impl Meter {
                 placed = crate::descriptor::host::PLACED_TEXTURE_SLOTS.load(Ordering::Relaxed),
                 objects = crate::descriptor::host::OBJECT_TEXTURE_SLOTS.load(Ordering::Relaxed)
             );
+            // LowSpec-Hound: the PC beside the frame rate, on every build (the stats panel's
+            // numbers, for logs sent without a screenshot): what limits a run on a 16 GB PC with
+            // an 8 GB card is the processor, free memory, commit, or the card's memory spilling
+            // into the PC's, and the log had none of them. Three calls to Windows and one to
+            // DXGI each line: nothing a frame would feel.
+            {
+                use std::sync::Mutex;
+                static BEFORE: Mutex<Option<((u64, u64, u64), std::time::Instant)>> = Mutex::new(None);
+                let times = crate::host::panel::cpu_times();
+                let at = std::time::Instant::now();
+                let before = BEFORE.lock().unwrap_or_else(|e| e.into_inner()).replace((times, at));
+                let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
+                let (game_cpu, pc_cpu) = before.map_or((0.0, 0.0), |(t, when)| {
+                    crate::host::panel::cpu_percent(t, times, at.duration_since(when).as_secs_f64(), cores)
+                });
+                let (working, private) = crate::host::panel::process_memory();
+                let (free, total, commit_left) = crate::host::panel::pc_memory();
+                let [budget, used, shared_budget, shared_used] =
+                    crate::host::host().and_then(|h| h.video_memory()).unwrap_or([0; 4]);
+                tracing::info!(
+                    target: "victory_gpu::pc",
+                    "pc: cpu game {game_cpu:.0}% pc {pc_cpu:.0}% of {cores:.0} threads; ram: working set {} MB, private {} MB, \
+                     free {} of {} MB, commit left {} MB; card: {} of {} MB, shared {} of {} MB{}; memory handed back {} times ({} MB)",
+                    working >> 20,
+                    private >> 20,
+                    free >> 20,
+                    total >> 20,
+                    commit_left >> 20,
+                    used >> 20,
+                    budget >> 20,
+                    shared_used >> 20,
+                    shared_budget >> 20,
+                    if budget != 0 && used > budget { " (OVER THE CARD'S BUDGET)" } else { "" },
+                    crate::residency::HANDED_BACK[0].load(Ordering::Relaxed),
+                    crate::residency::HANDED_BACK[1].load(Ordering::Relaxed)
+                );
+            }
             #[cfg(feature = "diagnostics")]
             {
                 let put = [0, 1, 2, 3].map(|i| crate::shadow::PUT[i].swap(0, Ordering::Relaxed) as f64 / frames);

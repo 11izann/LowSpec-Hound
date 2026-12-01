@@ -456,7 +456,16 @@ fn back_list(kind: u32) -> This {
 }
 
 fn start() {
-    let threads = std::env::var("VICTORY_THIN_THREADS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(8usize).clamp(1, 32);
+    // LowSpec-Hound: a quarter of the logical processors, 2 to 8, where it was 8 on every PC
+    // (as KyleS98/VIctory-Neo from 2026-11-30). On a stand-in for six cores the walk with
+    // camera turns had 406 and 355 frames over 50 ms in its minute with eight threads, 207 and
+    // 187 with three, at the same frame rate: eight threads fought the title's own for six
+    // cores. `VICTORY_THIN_THREADS=<n>` (1 to 32) names another count.
+    let asked = std::env::var("VICTORY_THIN_THREADS").ok().and_then(|v| v.trim().parse::<usize>().ok());
+    let threads = asked
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(8, |n| n.get() / 4).clamp(2, 8))
+        .clamp(1, 32);
+    tracing::info!(threads, asked = asked.is_some(), "threads that translate the title's lists (VICTORY_THIN_THREADS)");
     for i in 0..threads {
         let worker = move || {
             crate::cores::keep_many_on_fast_cores("victory-list");

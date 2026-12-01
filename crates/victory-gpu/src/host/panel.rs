@@ -253,7 +253,7 @@ impl Counters {
 
 /// The process's memory in bytes: in physical memory, and committed
 /// (private bytes). (copystat has its own, in diagnostics builds only.)
-fn process_memory() -> (u64, u64) {
+pub(crate) fn process_memory() -> (u64, u64) {
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     let mut c = PROCESS_MEMORY_COUNTERS {
@@ -267,7 +267,7 @@ fn process_memory() -> (u64, u64) {
 
 /// The PC's memory in bytes: physical free and in all, and what is left to
 /// commit before the system's limit (RAM and page file).
-fn pc_memory() -> (u64, u64, u64) {
+pub(crate) fn pc_memory() -> (u64, u64, u64) {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     // SAFETY: plain data the call fills in.
     let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
@@ -279,7 +279,7 @@ fn pc_memory() -> (u64, u64, u64) {
 
 /// CPU time in 100 ns units: this process's (kernel and user), and the
 /// whole PC's idle and busy-or-idle (kernel, which holds idle, and user).
-fn cpu_times() -> (u64, u64, u64) {
+pub(crate) fn cpu_times() -> (u64, u64, u64) {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes, GetSystemTimes};
     let t = |f: FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
@@ -295,7 +295,7 @@ fn cpu_times() -> (u64, u64, u64) {
 
 /// The game's and the PC's CPU use in percent between two [`cpu_times`]
 /// `seconds` apart on `cores` logical processors.
-fn cpu_percent(before: (u64, u64, u64), now: (u64, u64, u64), seconds: f64, cores: f64) -> (f64, f64) {
+pub(crate) fn cpu_percent(before: (u64, u64, u64), now: (u64, u64, u64), seconds: f64, cores: f64) -> (f64, f64) {
     let ours = now.0.saturating_sub(before.0) as f64 / 1e7;
     let game = 100.0 * ours / (seconds * cores).max(1e-9);
     let (idle, all) = (now.1.saturating_sub(before.1) as f64, now.2.saturating_sub(before.2) as f64);
@@ -332,10 +332,10 @@ fn settings_lines() -> &'static [String; 2] {
         } else {
             "FG OFF"
         };
-        let textures = if var("VICTORY_TEXTURE_SKIP_LEVELS").trim().is_empty() || var("VICTORY_TEXTURE_SKIP_LEVELS") == "0" {
-            "TEX FULL"
-        } else {
-            "TEX REDUCED"
+        let textures = match var("VICTORY_TEXTURE_SKIP_LEVELS").trim() {
+            "" | "0" => "TEX FULL",
+            "1" => "TEX REDUCED",
+            _ => "TEX POTATO",
         };
         [format!("LOWSPEC-HOUND  {console}"), format!("{dlss}  {frames}  {textures}").to_uppercase()]
     })

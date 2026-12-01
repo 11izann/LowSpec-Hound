@@ -473,6 +473,15 @@ pub(crate) fn making() -> u64 {
     make::waiting()
 }
 
+/// Host pipelines created or loaded from the library since the start: each is the display
+/// driver at its cache of compiled programs (from KyleS98/VIctory-Neo, for the hand-back's
+/// wait in [`crate::residency`]).
+#[cfg(windows)]
+pub(crate) fn made_so_far() -> u64 {
+    use std::sync::atomic::Ordering::Relaxed;
+    library::MADE.load(Relaxed) + library::LOADED.load(Relaxed)
+}
+
 /// Whether the frame about to be shown is not, and the picture on the screen
 /// stays as it was (`VICTORY_FIRST_HOLD`, on unless `0`): on a first start
 /// ([`library::cold_start`]) while at least 64 host pipelines are being made,
