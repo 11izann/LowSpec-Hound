@@ -1,0 +1,73 @@
+name: Feedback form versions
+
+# Keeps the "¿Qué versión has probado?" dropdown of the test feedback form
+# (.github/ISSUE_TEMPLATE/feedback.yml) equal to the published releases,
+# newest first: it runs when a release is published, edited or deleted, and
+# by hand (Actions tab, "Run workflow").
+on:
+  release:
+    types: [published, edited, deleted]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: feedback-versions
+  cancel-in-progress: false
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: The releases' tags, newest first
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
+            --exclude-drafts --json tagName --jq '.[].tagName' > tags.txt
+          cat tags.txt
+
+      - name: Write them into the form
+        run: |
+          python3 - <<'PY'
+          import re
+          path = ".github/ISSUE_TEMPLATE/feedback.yml"
+          tags = [t.strip() for t in open("tags.txt", encoding="utf-8") if t.strip()]
+          text = open(path, encoding="utf-8").read()
+          match = re.search(r"^( *)# versions:start\n.*?^ *# versions:end\n", text, re.S | re.M)
+          if not match:
+              raise SystemExit("versions:start / versions:end markers not found in " + path)
+          indent = match.group(1)
+          lines = [indent + "# versions:start\n"]
+          lines += [indent + '- "' + t.replace('"', "") + '"\n' for t in tags]
+          lines += [indent + "# versions:end\n"]
+          new = text[: match.start()] + "".join(lines) + text[match.end():]
+          if new != text:
+              open(path, "w", encoding="utf-8").write(new)
+              print("updated:", ", ".join(tags))
+          else:
+              print("already up to date")
+          PY
+          rm tags.txt
+
+      - name: Commit if it changed
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/ISSUE_TEMPLATE/feedback.yml
+          git commit -m "Feedback form: versions from the releases"
+          git push
+
+      - name: The "feedback" label
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create feedback --repo "$GITHUB_REPOSITORY" --color 1f8a70 \
+            --description "Respuestas al cuestionario de prueba" --force

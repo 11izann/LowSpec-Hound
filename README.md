@@ -15,6 +15,7 @@ Una distribución de [foxhound](https://github.com/readmet3xt-lab/foxhound) prep
 **[⬇️ Descargar](https://github.com/11izann/LowSpec-Hound/releases/latest)** ·
 **[Instalación en 3 pasos](#instalación-en-3-pasos)** ·
 **[Problemas](docs/troubleshooting.md)** ·
+**[Cuestionario de prueba](https://github.com/11izann/LowSpec-Hound/issues/new?template=feedback.yml)** ·
 **[English](#english)**
 
 </div>
@@ -247,7 +248,11 @@ Más soluciones en **[docs/troubleshooting.md](docs/troubleshooting.md)**.
 
 ## Reportar un problema
 
-Abre un [issue](https://github.com/11izann/LowSpec-Hound/issues/new/choose) y adjunta:
+> [!TIP]
+> **¿Has probado una versión?** Rellena el **[cuestionario de prueba](https://github.com/11izann/LowSpec-Hound/issues/new?template=feedback.yml)**:
+> preguntas tipo test, unos 3 minutos, con capturas y log adjuntos. Así se decide qué se queda en la siguiente versión.
+
+Para un fallo concreto, abre un [issue](https://github.com/11izann/LowSpec-Hound/issues/new/choose) y adjunta:
 
 1. **El log de la partida**: el `lowspec-hound-<fecha>-<hora>.log` más reciente de
    `%LOCALAPPDATA%\LowSpec-Hound\logs\`. El botón **Logs** del lanzador abre esa carpeta.

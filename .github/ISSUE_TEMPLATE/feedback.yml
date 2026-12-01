@@ -1,0 +1,240 @@
+name: "Cuestionario de prueba / Test feedback"
+description: "¿Cómo te ha ido una versión de LowSpec-Hound? Responde tipo test en 3 minutos y adjunta capturas."
+title: "[Prueba] "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por probar **LowSpec-Hound**. Casi todo es elegir una opción.
+        Lo más útil: **una captura con el panel F3 a la vista** y **el log de la partida** (botón *Logs* del lanzador).
+
+        > No adjuntes archivos del juego ni enlaces a copias del juego.
+
+  # ── La versión ───────────────────────────────────────────────
+  # Las opciones de "version" las rellena sola la acción
+  # .github/workflows/feedback-versions.yml con cada release publicada.
+  # No edites a mano las líneas entre las dos marcas.
+  - type: dropdown
+    id: version
+    attributes:
+      label: "1. ¿Qué versión has probado?"
+      description: "La de la release que descargaste. La más nueva está arriba."
+      options:
+        # versions:start
+        - "v0.8.2-lowspec.2"
+        - "v0.8.2-lowspec.1"
+        - "v0.8.1-lowspec.1"
+        # versions:end
+        - "Otra (una de prueba que me pasaron)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: compared
+    attributes:
+      label: "2. Comparada con la versión que usabas antes, va…"
+      options:
+        - "Mucho mejor"
+        - "Algo mejor"
+        - "Igual"
+        - "Algo peor"
+        - "Mucho peor"
+        - "Es la primera que pruebo"
+    validations:
+      required: true
+
+  # ── Tu PC ────────────────────────────────────────────────────
+  - type: dropdown
+    id: vram
+    attributes:
+      label: "3. Memoria de tu gráfica (VRAM)"
+      options: ["4 GB", "6 GB", "8 GB", "10-12 GB", "16 GB o más", "No lo sé"]
+    validations:
+      required: true
+
+  - type: dropdown
+    id: ram
+    attributes:
+      label: "4. RAM del PC"
+      options: ["8 GB", "16 GB", "24 GB", "32 GB", "64 GB o más"]
+    validations:
+      required: true
+
+  - type: dropdown
+    id: cores
+    attributes:
+      label: "5. Núcleos del procesador"
+      options: ["4", "6", "8", "10-12", "14 o más", "No lo sé"]
+    validations:
+      required: true
+
+  - type: dropdown
+    id: pagefile
+    attributes:
+      label: "6. ¿Tienes el archivo de paginación de 32 GB?"
+      options: ["Sí, 32 GB o más", "No, lo tengo automático o más pequeño", "No lo sé"]
+    validations:
+      required: true
+
+  - type: input
+    id: hardware
+    attributes:
+      label: "7. Modelo de gráfica y procesador"
+      placeholder: "RTX 3070 8 GB, i5-10400F"
+    validations:
+      required: true
+
+  # ── Ajustes del lanzador ─────────────────────────────────────
+  - type: dropdown
+    id: resolution
+    attributes:
+      label: "8. Resolution"
+      options: ["1080p class: Series S", "Series X (1440p)", "Otra"]
+    validations:
+      required: true
+
+  - type: dropdown
+    id: framegen
+    attributes:
+      label: "9. Frame Generation"
+      options: ["AMD FSR 3, 2x", "DLSS Frame Generation", "Off", "Otra"]
+    validations:
+      required: true
+
+  - type: dropdown
+    id: textures
+    attributes:
+      label: "10. Texture quality"
+      options: ["Reduced", "Full", "Potato", "Otra"]
+    validations:
+      required: true
+
+  - type: dropdown
+    id: distance
+    attributes:
+      label: "11. Draw distance"
+      options: ["Reduced", "The game's own"]
+    validations:
+      required: true
+
+  - type: input
+    id: switches
+    attributes:
+      label: "12. Further switches (si escribiste algo)"
+      description: "Copia lo que haya en el cuadro de abajo del lanzador. Déjalo vacío si no hay nada."
+      placeholder: "THIN_THREADS=8"
+
+  # ── Cómo fue ─────────────────────────────────────────────────
+  - type: dropdown
+    id: where
+    attributes:
+      label: "13. ¿Por dónde jugaste?"
+      multiple: true
+      options:
+        - "Ciudad, andando"
+        - "Ciudad, conduciendo"
+        - "Campo o carretera"
+        - "Interiores (casas, tiendas)"
+        - "Misión de la historia"
+        - "Persecución o tiroteo"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: duration
+    attributes:
+      label: "14. ¿Cuánto rato jugaste?"
+      options: ["Menos de 5 min", "5-15 min", "15-30 min", "30-60 min", "Más de 1 hora"]
+    validations:
+      required: true
+
+  - type: dropdown
+    id: fps
+    attributes:
+      label: "15. FPS reales en mundo abierto (panel F3, línea FPS)"
+      description: "Los del panel, no los que muestra la generación de fotogramas."
+      options: ["Menos de 10", "10-15", "15-20", "20-25", "25-30", "Más de 30", "No lo miré"]
+    validations:
+      required: true
+
+  - type: dropdown
+    id: stutter
+    attributes:
+      label: "16. Tirones"
+      options:
+        - "1. Casi ninguno, va fluido"
+        - "2. Alguno suelto"
+        - "3. Bastantes, pero jugable"
+        - "4. Muchos, molesta"
+        - "5. Constantes, injugable"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: audio
+    attributes:
+      label: "17. Cortes de audio"
+      options: ["Ninguno", "Pocos", "Bastantes", "Constantes"]
+    validations:
+      required: true
+
+  - type: dropdown
+    id: crash
+    attributes:
+      label: "18. ¿Se cerró el juego?"
+      options:
+        - "No"
+        - "Sí, al cargar (antes del mundo)"
+        - "Sí, jugando"
+        - "Se quedó congelado"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: visuals
+    attributes:
+      label: "19. Fallos de imagen que viste (marca los que haya)"
+      options:
+        - label: "Coches o furgonetas verdes o grises"
+        - label: "Texturas negras, de colores o que no cargan"
+        - label: "Puntos o chispas blancas en la sombra"
+        - label: "Parpadeos de texturas u objetos"
+        - label: "Objetos o árboles que faltan"
+        - label: "Interiores blancos o sin sombras"
+        - label: "Imagen muy borrosa"
+
+  - type: dropdown
+    id: playable
+    attributes:
+      label: "20. En general, ¿es jugable?"
+      options:
+        - "Sí, se juega bien"
+        - "Sí, con paciencia"
+        - "A duras penas"
+        - "No"
+    validations:
+      required: true
+
+  # ── Adjuntos ─────────────────────────────────────────────────
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: "21. Capturas de pantalla"
+      description: "Arrastra o pega aquí las imágenes (Ctrl+V). Mejor con el panel F3 a la vista."
+      placeholder: "Arrastra aquí las capturas"
+
+  - type: textarea
+    id: log
+    attributes:
+      label: "22. Log de la partida"
+      description: |
+        Botón **Logs** del lanzador → el `lowspec-hound-…log` más reciente. Comprímelo en .zip y arrástralo aquí.
+        Si se cerró, adjunta también `%LOCALAPPDATA%\victory\data\7952987A\crashes.log`.
+      placeholder: "Arrastra aquí el .zip del log"
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: "23. Algo más (opcional)"
+      description: "Lo que hiciste, dónde pasó algo raro, qué te gustaría que mejore…"
