@@ -512,6 +512,10 @@ namespace Foxhound
                     new string[] { "full", "warn" },
                     new string[] { "Full (for bug reports)", "Warnings only" },
                     "What a run writes to its log file (about 50 MB an hour when full; the last 8 logs are kept)."),
+                new Opt("panel", "Stats panel (F3)", false, "on",
+                    new string[] { "on", "off" },
+                    new string[] { "On: shown at the start, F3 hides it", "Off: hidden at the start, F3 shows it" },
+                    "A box in the upper left corner of the game with the run's numbers: frame rate and the longest frame, the settings, draws, the processor's and the card's time, the game's CPU use and the PC's, RAM, free RAM and commit left, the card's memory and the shared memory, and two minutes of graphs (frame rate, CPU, RAM, VRAM). F3 shows and hides it while playing. A screenshot of it is the best thing to send with a problem."),
             };
         }
 
@@ -520,7 +524,7 @@ namespace Foxhound
             "VICTORY_THIN=1", "VICTORY_JOIN_PARTS=8", "VICTORY_RELAY=2", "VICTORY_RELAY_COPY=1", "VICTORY_WIDE_BACK=1",
             // LowSpec-Hound: CARD_AWAKE off (foxhound: 1), part of the set that took VIctory-Lite (didgori-1121, 16 GB of
             // RAM, RTX 2060 6 GB) from 98.1 to 77.3 ms a frame in the prison, with the card cooler.
-            "VICTORY_CARD_REHASH_RUNS=1", "VICTORY_JOIN_COPIES=1", "VICTORY_CARD_STEPS=2", "VICTORY_CARD_AWAKE=1",
+            "VICTORY_CARD_REHASH_RUNS=1", "VICTORY_JOIN_COPIES=1", "VICTORY_CARD_STEPS=2", "VICTORY_CARD_AWAKE=0",
             // LowSpec-Hound: small fills of upload memory the title wrote itself do not wait for the flights
             // (Dathinel/victory-4gb PR #37: about 8 % shorter frames; victory-render-lab on a Ryzen 5 5600 with 16 GB:
             // -7.5 %); a fill behind a copy at its place in a list is done on the card (VIctory-Lite's set).
@@ -544,10 +548,11 @@ namespace Foxhound
             // frame, changes of protection 14.3 -> 8.7 ms; on in every short launch after it, no fault seen).
             "VICTORY_STORE_BESIDE=1", "VICTORY_GUARD_HOT=50",
             "VICTORY_HEAP_SYNC_FIRST=1", "VICTORY_SYNC_IN_PLACE=1", "VICTORY_SPANS_QUICK=1", "VICTORY_SYNC_FINE=1",
-            // (Helpers at normal priority and the card let sleep were tried on the RTX 3070 / i5-10400F PC on 2026-12-01:
-            // fewer audio cuts, but frames over 100 ms went from 22.4 to 26.0 % and seconds with one over 300 ms from 22
-            // to 39. The audio decoder goes above the helpers instead: VICTORY_XMA_PRIORITY in victory-hle.)
-            "VICTORY_HEAP_SYNC_AT_SUBMIT=1", "VICTORY_HELPER_PRIORITY=1", "VICTORY_AMBIENT=0.8", "VICTORY_AMBIENT_AIR=1.5",
+            // LowSpec-Hound: our helper threads at normal priority (foxhound: 1) with the card let sleep (above). On the RTX
+            // 3070 / i5-10400F PC (2026-12-01, the same route): this set 13.3 fps in the open world and far fewer audio
+            // cuts; helpers above normal and the card awake, with the audio decoder at the highest priority, 11.4 fps,
+            // more cuts and as many long frames (27 against 26 % over 100 ms). The decoder stays at the highest.
+            "VICTORY_HEAP_SYNC_AT_SUBMIT=1", "VICTORY_HELPER_PRIORITY=0", "VICTORY_AMBIENT=0.8", "VICTORY_AMBIENT_AIR=1.5",
             // Left out: the decal heap defrag and heat haze (foxhound's two), and the 42 bvh_skinning programs that only
             // serve ray tracing, which is off (Dathinel/victory-4gb scripts/rt_work_off_hashes.txt, also in
             // vix0e0e/VIctory-LITE). Their four indirect light probe passes are not left out: without them rooms came
@@ -567,7 +572,7 @@ namespace Foxhound
         // whether the shaders are gone through again.
         public static readonly string[] NotOfShaders = {
             "VICTORY_DLSS", "VICTORY_DLSS_MODE", "VICTORY_FRAMEGEN", "VICTORY_STREAMLINE_DIR", "VICTORY_VRAM_BUDGET_MB",
-            "VICTORY_FRAME_INTERVAL_MS", "VICTORY_RECORD", "VICTORY_TEXSPK_PASS_MS", "VICTORY_CARD_AWAKE", "VICTORY_FILL_TITLE", "VICTORY_PLACED_READS", "VICTORY_TEXTURE_SKIP_LEVELS", "VICTORY_LOG", "VICTORY_GAME_DIR", "VICTORY_LEVELS_ON_DEMAND", "VICTORY_RIPE_BLOCKS",
+            "VICTORY_FRAME_INTERVAL_MS", "VICTORY_RECORD", "VICTORY_PANEL", "VICTORY_TEXSPK_PASS_MS", "VICTORY_CARD_AWAKE", "VICTORY_FILL_TITLE", "VICTORY_PLACED_READS", "VICTORY_TEXTURE_SKIP_LEVELS", "VICTORY_LOG", "VICTORY_GAME_DIR", "VICTORY_LEVELS_ON_DEMAND", "VICTORY_RIPE_BLOCKS",
             "VICTORY_AMBIENT", "VICTORY_AMBIENT_AIR", "VICTORY_AMBIENT_SPECULAR", "VICTORY_DISPLAY", "VICTORY_LAUNCHER_KEYS", "VICTORY_CONTROLS_FILE",
             "VICTORY_PLACED_ORDER", "VICTORY_FRAMEGEN_FRAMES", "VICTORY_DATA_DIR", "VICTORY_GAMERTAG", "VICTORY_TEARING", "VICTORY_FSR_FRAMEGEN", "VICTORY_LEAVE_OUT", "VICTORY_HELPER_PRIORITY", "VICTORY_FG_RECT", "VICTORY_FG_BARS_CLEAR",
         };
@@ -669,6 +674,8 @@ namespace Foxhound
                 env["VICTORY_GAMERTAG"] = "Player " + profile;
             }
             if (s.Get("log", "full") == "warn") env["VICTORY_LOG"] = "warn";
+            // LowSpec-Hound: the stats panel (victory-gpu host/panel.rs), shown from the start unless turned off.
+            if (s.Get("panel", "on") == "on") env["VICTORY_PANEL"] = "1";
             if (Diag(s)) env["VICTORY_RECORD"] = CaptureDir;
             foreach (string raw in s.Get("extra", "").Split('\n'))
             {

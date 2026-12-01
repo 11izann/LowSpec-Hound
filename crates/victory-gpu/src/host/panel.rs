@@ -27,8 +27,18 @@ const GLYPH: (u32, u32) = (5, 7);
 const CELL: (u32, u32) = (6, 9);
 /// Characters in a line, lines, and the box's rim in dots.
 const COLUMNS: u32 = 40;
-const LINES: u32 = 9;
+const LINES: u32 = 15;
 const RIM: u32 = 3;
+
+/// Graphs under the text (LowSpec-Hound, after VIctory-NVIDIA's panel): the
+/// frame rate, the game's CPU, its memory against the PC's, the card's
+/// memory against its budget. Each [`GRAPH`] dots high with [`GRAPH_GAP`]
+/// below, one sample a dot across the box, the newest on the right (two
+/// minutes at [`EVERY`]).
+const GRAPHS: u32 = 4;
+const GRAPH: u32 = 16;
+const GRAPH_GAP: u32 = 3;
+const HISTORY: usize = (COLUMNS * CELL.0) as usize;
 
 /// The texts are put into one of these in turn: the card reads the others,
 /// at most half a second old.
@@ -102,6 +112,8 @@ const fn glyph(c: u8) -> [u8; 7] {
         b'.' => [0, 0, 0, 0, 0, 0b01100, 0b01100],
         b'/' => [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
         b'-' => [0, 0, 0, 0b11111, 0, 0, 0],
+        b'%' => [0b11001, 0b11010, 0b00010, 0b00100, 0b01000, 0b01011, 0b10011],
+        b':' => [0, 0b01100, 0b01100, 0, 0b01100, 0b01100, 0],
         b' ' => [0; 7],
         _ => [0b11111, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11111],
     }
@@ -109,7 +121,10 @@ const fn glyph(c: u8) -> [u8; 7] {
 
 /// The box's size in pixels, a dot being `scale` of them each way.
 const fn size(scale: u32) -> (u32, u32) {
-    ((COLUMNS * CELL.0 + 2 * RIM) * scale, (LINES * CELL.1 + 2 * RIM) * scale)
+    (
+        (COLUMNS * CELL.0 + 2 * RIM) * scale,
+        (LINES * CELL.1 + GRAPHS * (GRAPH + GRAPH_GAP) + 2 * RIM) * scale,
+    )
 }
 
 /// Pixels to a dot for a picture that high: a 720-line screenshot of it
@@ -118,11 +133,14 @@ fn scale(height: u32) -> u32 {
     (height / 540).max(1)
 }
 
-/// Whether a dot of the picture of `lines` is white.
-fn lit(lines: &[String], x: u32, y: u32) -> bool {
+/// Whether a dot of the picture of `lines` and `graphs` is white.
+fn lit(lines: &[String], graphs: &[Vec<f32>], x: u32, y: u32) -> bool {
     let (Some(x), Some(y)) = (x.checked_sub(RIM), y.checked_sub(RIM)) else {
         return false;
     };
+    if let Some(below) = y.checked_sub(LINES * CELL.1) {
+        return graph_lit(graphs, x, below);
+    }
     if x % CELL.0 >= GLYPH.0 || y % CELL.1 >= GLYPH.1 || x / CELL.0 >= COLUMNS {
         return false;
     }
@@ -130,6 +148,30 @@ fn lit(lines: &[String], x: u32, y: u32) -> bool {
         return false;
     };
     (glyph(c.to_ascii_uppercase())[(y % CELL.1) as usize] >> (GLYPH.0 - 1 - x % CELL.0)) & 1 != 0
+}
+
+/// Whether a dot `below` the lines, `x` across, is white: a bar as high as
+/// the sample in its column (0 to 1 of the graph's scale), and a dotted line
+/// at the bottom of each graph.
+fn graph_lit(graphs: &[Vec<f32>], x: u32, below: u32) -> bool {
+    let (i, within) = ((below / (GRAPH + GRAPH_GAP)) as usize, below % (GRAPH + GRAPH_GAP));
+    let width = COLUMNS * CELL.0;
+    if i >= GRAPHS as usize || within >= GRAPH || x >= width {
+        return false;
+    }
+    if within == GRAPH - 1 {
+        return x.is_multiple_of(2);
+    }
+    let Some(samples) = graphs.get(i) else {
+        return false;
+    };
+    // The newest on the right.
+    let back = (width - 1 - x) as usize;
+    let Some(&value) = samples.len().checked_sub(1 + back).and_then(|k| samples.get(k)) else {
+        return false;
+    };
+    let high = (value.clamp(0.0, 1.0) * (GRAPH - 1) as f32).round() as u32;
+    within + high >= GRAPH - 1
 }
 
 /// The bytes of a black and a white pixel of a swap chain's format.
@@ -147,14 +189,14 @@ fn colours(format: DXGI_FORMAT) -> Option<[&'static [u8]; 2]> {
 }
 
 /// The box as rows of `pitch` bytes.
-fn painted(lines: &[String], scale: u32, colours: [&[u8]; 2], pitch: usize) -> Vec<u8> {
+fn painted(lines: &[String], graphs: &[Vec<f32>], scale: u32, colours: [&[u8]; 2], pitch: usize) -> Vec<u8> {
     let (width, height) = size(scale);
     let bytes = colours[0].len();
     let mut out = vec![0; pitch * height as usize];
     for y in 0..height / scale {
         let top = pitch * (y * scale) as usize;
         for x in 0..width / scale {
-            let colour = colours[usize::from(lit(lines, x, y))];
+            let colour = colours[usize::from(lit(lines, graphs, x, y))];
             for i in 0..scale {
                 let at = top + (x * scale + i) as usize * bytes;
                 out[at..at + bytes].copy_from_slice(colour);
@@ -177,7 +219,11 @@ const COUNTERS: usize = 11;
 impl Counters {
     fn now() -> Counters {
         use super::{CARD_CLOCK_US, COPY_BACK, PREPARING};
-        use crate::copystat::{C, peek};
+        // (The time spent recording is counted in diagnostics builds only.)
+        #[cfg(feature = "diagnostics")]
+        let recording = crate::copystat::peek(crate::copystat::C::RecordNs);
+        #[cfg(not(feature = "diagnostics"))]
+        let recording = 0;
         let get = |a: &std::sync::atomic::AtomicU64| a.load(Ordering::Relaxed);
         Counters([
             super::worked(),
@@ -189,7 +235,7 @@ impl Counters {
             get(&COPY_BACK[1]),
             get(&crate::shadow::CARD_STATS[0]),
             crate::draw::dropped_now(),
-            peek(C::RecordNs),
+            recording,
             crate::draw::drawn(),
         ])
     }
@@ -205,23 +251,123 @@ impl Counters {
     }
 }
 
+/// The process's memory in bytes: in physical memory, and committed
+/// (private bytes). (copystat has its own, in diagnostics builds only.)
+fn process_memory() -> (u64, u64) {
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut c = PROCESS_MEMORY_COUNTERS {
+        cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: our own process and a sized structure.
+    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
+    (c.WorkingSetSize as u64, c.PagefileUsage as u64)
+}
+
+/// The PC's memory in bytes: physical free and in all, and what is left to
+/// commit before the system's limit (RAM and page file).
+fn pc_memory() -> (u64, u64, u64) {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: plain data the call fills in.
+    let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+    // SAFETY: a sized structure.
+    unsafe { GlobalMemoryStatusEx(&mut m) };
+    (m.ullAvailPhys, m.ullTotalPhys, m.ullAvailPageFile)
+}
+
+/// CPU time in 100 ns units: this process's (kernel and user), and the
+/// whole PC's idle and busy-or-idle (kernel, which holds idle, and user).
+fn cpu_times() -> (u64, u64, u64) {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes, GetSystemTimes};
+    let t = |f: FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
+    let z = || FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut created, mut exited, mut kernel, mut user) = (z(), z(), z(), z());
+    // SAFETY: our own process; room for the answers.
+    unsafe { GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user) };
+    let (mut idle, mut sys_kernel, mut sys_user) = (z(), z(), z());
+    // SAFETY: room for the answers.
+    unsafe { GetSystemTimes(&mut idle, &mut sys_kernel, &mut sys_user) };
+    (t(kernel) + t(user), t(idle), t(sys_kernel) + t(sys_user))
+}
+
+/// The game's and the PC's CPU use in percent between two [`cpu_times`]
+/// `seconds` apart on `cores` logical processors.
+fn cpu_percent(before: (u64, u64, u64), now: (u64, u64, u64), seconds: f64, cores: f64) -> (f64, f64) {
+    let ours = now.0.saturating_sub(before.0) as f64 / 1e7;
+    let game = 100.0 * ours / (seconds * cores).max(1e-9);
+    let (idle, all) = (now.1.saturating_sub(before.1) as f64, now.2.saturating_sub(before.2) as f64);
+    let pc = if all > 0.0 { 100.0 * (all - idle) / all } else { 0.0 };
+    (game.clamp(0.0, 100.0), pc.clamp(0.0, 100.0))
+}
+
+/// What the panel says of the PC beside the run's counters.
+#[derive(Clone, Copy, Default)]
+struct Pc {
+    cpu_game: f64,
+    cpu_pc: f64,
+    free: u64,
+    total: u64,
+    commit_left: u64,
+}
+
+/// The lines of the settings this run has: the console profile, then DLSS's
+/// mode, frame generation and LowSpec-Hound's texture quality (read once,
+/// from what the launcher set; each within [`COLUMNS`]).
+fn settings_lines() -> &'static [String; 2] {
+    static LINES_: OnceLock<[String; 2]> = OnceLock::new();
+    LINES_.get_or_init(|| {
+        let var = |name: &str| std::env::var(name).unwrap_or_default();
+        let console = match crate::console::current() {
+            crate::console::Console::SeriesS => "SERIES S",
+            crate::console::Console::SeriesX => "SERIES X",
+        };
+        let dlss = if var("VICTORY_DLSS") == "1" { format!("DLSS {}", var("VICTORY_DLSS_MODE")) } else { "DLSS OFF".to_owned() };
+        let frames = if var("VICTORY_FSR_FRAMEGEN") == "1" {
+            "FSR3 2X"
+        } else if var("VICTORY_FRAMEGEN") == "1" {
+            "DLSS FG"
+        } else {
+            "FG OFF"
+        };
+        let textures = if var("VICTORY_TEXTURE_SKIP_LEVELS").trim().is_empty() || var("VICTORY_TEXTURE_SKIP_LEVELS") == "0" {
+            "TEX FULL"
+        } else {
+            "TEX REDUCED"
+        };
+        [format!("LOWSPEC-HOUND  {console}"), format!("{dlss}  {frames}  {textures}").to_uppercase()]
+    })
+}
+
+/// The line that names the graphs, top to bottom.
+const LEGEND: &str = "GRAPHS 2 MIN: FPS/60 CPU RAM/PC VRAM";
+
 /// The text. `c`: [`Counters`] per frame, `ms` a frame's time, `worst` the
-/// longest frame's, `cost` what this takes of a frame, in microseconds.
-fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, cost: f64, host: &Host) -> Vec<String> {
+/// longest frame's, `cost` what this takes of a frame, in microseconds, `pc`
+/// the PC's CPU and memory.
+fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, cost: f64, pc: Pc, host: &Host) -> Vec<String> {
     let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
-    let (working, private) = crate::copystat::process_memory();
+    let (working, private) = process_memory();
     let [budget, used, _, shared] = host.video_memory().unwrap_or_default();
     let idle = (c[1] / 1e3).min(ms);
+    let [name, settings] = settings_lines();
     vec![
         format!("FPS {:.1}  FRAME {ms:.1} MS  LONGEST {worst:.0}", 1e3 / ms.max(0.001)),
+        name.clone(),
+        settings.clone(),
         format!("DRAWS {:.0}  DROPPED {:.0}", c[10], c[8]),
         format!("SUBMIT BUSY {:.1}  WAITS FOR GPU {:.1}", c[0] / 1e3, c[3] / 1e3),
         format!("GPU BUSY {:.1}  IDLE BEHIND US {:.1}", ms - idle, c[2] / 1e3),
         format!("RECORDING {:.0} MS  COPY BACK {:.1}", c[9] / 1e6, c[5] / 1e3),
         format!("MB UP {:.0}  TEXTURES {:.0}  BACK {:.0}", c[7] / 1e6, c[4] / 1e6, c[6] / 1e6),
+        format!("CPU GAME {:.0}%  PC {:.0}%", pc.cpu_game, pc.cpu_pc),
         format!("RAM {:.1} GB  IN MEMORY {:.1}", gb(private), gb(working)),
+        format!("FREE RAM {:.1}/{:.0} GB  COMMIT LEFT {:.1}", gb(pc.free), gb(pc.total), gb(pc.commit_left)),
         format!("VRAM {:.1}/{:.1} GB  SHARED {:.1}", gb(used), gb(budget), gb(shared)),
         format!("THIS PANEL {:.0} US A FRAME", cost),
+        LEGEND.to_owned(),
     ]
 }
 
@@ -271,9 +417,9 @@ impl Buffers {
         Some(Buffers { format, scale, pitch, uploads, card: card?, turn: 0, fresh: false })
     }
 
-    fn write(&mut self, lines: &[String]) {
+    fn write(&mut self, lines: &[String], graphs: &[Vec<f32>]) {
         let Some(colours) = colours(self.format) else { return };
-        let picture = painted(lines, self.scale, colours, self.pitch as usize);
+        let picture = painted(lines, graphs, self.scale, colours, self.pitch as usize);
         self.turn = (self.turn + 1) % UPLOADS;
         // SAFETY: a mapped upload buffer of the picture's size, which the card read a second or more ago.
         unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), self.uploads[self.turn].1, picture.len()) };
@@ -294,6 +440,10 @@ pub(super) struct Panel {
     changed: bool,
     buffers: Option<Buffers>,
     failed: bool,
+    /// The graphs' samples, 0 to 1 of their scales ([`GRAPHS`]).
+    history: Vec<Vec<f32>>,
+    /// [`cpu_times`] at the last text, and when.
+    cpu: Option<((u64, u64, u64), Instant)>,
 }
 
 impl Panel {
@@ -310,7 +460,31 @@ impl Panel {
             changed: false,
             buffers: None,
             failed: false,
+            history: vec![Vec::new(); GRAPHS as usize],
+            cpu: None,
         }
+    }
+
+    /// The PC's numbers now, and a sample for each graph.
+    fn sample(&mut self, fps: f64, host: &Host) -> Pc {
+        let now = (cpu_times(), Instant::now());
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
+        let (cpu_game, cpu_pc) = match self.cpu.replace(now) {
+            Some((before, at)) => cpu_percent(before, now.0, (now.1 - at).as_secs_f64(), cores),
+            None => (0.0, 0.0),
+        };
+        let (free, total, commit_left) = pc_memory();
+        let (_, private) = process_memory();
+        let [budget, used, ..] = host.video_memory().unwrap_or_default();
+        let ratio = |a: u64, b: u64| if b == 0 { 0.0 } else { a as f32 / b as f32 };
+        let samples = [(fps / 60.0) as f32, (cpu_game / 100.0) as f32, ratio(private, total), ratio(used, budget)];
+        for (graph, sample) in self.history.iter_mut().zip(samples) {
+            if graph.len() == HISTORY {
+                graph.remove(0);
+            }
+            graph.push(sample);
+        }
+        Pc { cpu_game, cpu_pc, free, total, commit_left }
     }
 
     /// A frame was presented; `line`: the counters go back to 0 right behind
@@ -342,7 +516,9 @@ impl Panel {
         let c = counters.since(self.before, frames);
         self.before = counters;
         let cost = self.cost.as_secs_f64() * 1e6 / frames;
-        self.lines = text(&c, elapsed.as_secs_f64() * 1e3 / frames, self.worst, cost, host);
+        let ms = elapsed.as_secs_f64() * 1e3 / frames;
+        let pc = self.sample(1e3 / ms.max(0.001), host);
+        self.lines = text(&c, ms, self.worst, cost, pc, host);
         self.changed = true;
         (self.since, self.frames, self.worst) = (now, 0, 0.0);
         self.cost = now.elapsed();
@@ -363,6 +539,7 @@ impl Panel {
         }
         let began = Instant::now();
         // Not the title's: the frame recorder leaves it out.
+        #[cfg(feature = "diagnostics")]
         let _ours = crate::replay::record::unrecorded();
         let scale = scale(height);
         if self.buffers.as_ref().is_none_or(|b| (b.format, b.scale) != (format, scale)) {
@@ -374,7 +551,7 @@ impl Panel {
         }
         let Some(buffers) = &mut self.buffers else { return };
         if std::mem::take(&mut self.changed) {
-            buffers.write(&self.lines);
+            buffers.write(&self.lines, &self.history);
         }
         let (w, h) = size(scale);
         let list = &list.list;
@@ -431,7 +608,7 @@ mod tests {
     /// alike.
     #[test]
     fn characters_differ() {
-        let used: Vec<u8> = (b'0'..=b'9').chain(b'A'..=b'Z').chain(*b"./- ").collect();
+        let used: Vec<u8> = (b'0'..=b'9').chain(b'A'..=b'Z').chain(*b"./-%: ").collect();
         for (i, a) in used.iter().enumerate() {
             assert_ne!(glyph(*a), glyph(b'#'), "{} has a picture", *a as char);
             assert!(glyph(*a).iter().all(|row| row >> GLYPH.0 == 0));
@@ -448,7 +625,7 @@ mod tests {
             let (width, height) = size(scale);
             let pitch = (width * 4).next_multiple_of(256) as usize;
             let colours = colours(DXGI_FORMAT_R10G10B10A2_UNORM).unwrap();
-            let picture = painted(&lines, scale, colours, pitch);
+            let picture = painted(&lines, &[], scale, colours, pitch);
             assert_eq!(picture.len(), pitch * height as usize);
             let at = |x: u32, y: u32| &picture[y as usize * pitch + x as usize * 4..][..4];
             // The rim is black, the first letter's top row lit in its middle.
