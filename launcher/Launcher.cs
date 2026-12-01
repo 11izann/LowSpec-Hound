@@ -518,7 +518,13 @@ namespace Foxhound
         // The switch set tested on an RTX 4070 SUPER (see scripts\play-foxhound.ps1 for what each is).
         static readonly string[] Base = {
             "VICTORY_THIN=1", "VICTORY_JOIN_PARTS=8", "VICTORY_RELAY=2", "VICTORY_RELAY_COPY=1", "VICTORY_WIDE_BACK=1",
-            "VICTORY_CARD_REHASH_RUNS=1", "VICTORY_JOIN_COPIES=1", "VICTORY_CARD_STEPS=2", "VICTORY_CARD_AWAKE=1",
+            // LowSpec-Hound: CARD_AWAKE off (foxhound: 1), part of the set that took VIctory-Lite (didgori-1121, 16 GB of
+            // RAM, RTX 2060 6 GB) from 98.1 to 77.3 ms a frame in the prison, with the card cooler.
+            "VICTORY_CARD_REHASH_RUNS=1", "VICTORY_JOIN_COPIES=1", "VICTORY_CARD_STEPS=2", "VICTORY_CARD_AWAKE=0",
+            // LowSpec-Hound: small fills of upload memory the title wrote itself do not wait for the flights
+            // (Dathinel/victory-4gb PR #37: about 8 % shorter frames; victory-render-lab on a Ryzen 5 5600 with 16 GB:
+            // -7.5 %); a fill behind a copy at its place in a list is done on the card (VIctory-Lite's set).
+            "VICTORY_FILL_TITLE=1", "VICTORY_PLACED_READS=1",
             "VICTORY_CARD_BUFFERS_MIN_KB=64", "VICTORY_INDIRECT_WINDOW=1", "VICTORY_INDIRECT_BATCH=2", "VICTORY_UPLOAD_AHEAD=1",
             "VICTORY_SHOW_AFTER=1", "VICTORY_MAP_THREADS=1", "VICTORY_WC_NO_BACK=1", "VICTORY_WC_NO_BACK_MIN_KB=1024",
             "VICTORY_SOFT_VIEWS=copies", "VICTORY_TEXTURE_POOL=1", "VICTORY_RIPE_BLOCKS=0", "VICTORY_TEXTURE_NO_WAIT=1",
@@ -538,8 +544,21 @@ namespace Foxhound
             // frame, changes of protection 14.3 -> 8.7 ms; on in every short launch after it, no fault seen).
             "VICTORY_STORE_BESIDE=1", "VICTORY_GUARD_HOT=50",
             "VICTORY_HEAP_SYNC_FIRST=1", "VICTORY_SYNC_IN_PLACE=1", "VICTORY_SPANS_QUICK=1", "VICTORY_SYNC_FINE=1",
-            "VICTORY_HEAP_SYNC_AT_SUBMIT=1", "VICTORY_HELPER_PRIORITY=1", "VICTORY_AMBIENT=0.8", "VICTORY_AMBIENT_AIR=1.5",
-            "VICTORY_AMBIENT_SPECULAR=1", "VICTORY_EARLY_DEPTH=1", "VICTORY_LEAVE_OUT=02384a60fda6f2d0,731a39171b568298",
+            // LowSpec-Hound: our helper threads at normal priority (foxhound: 1, above normal). Above normal they starved
+            // the title's audio decoder thread on 6-8 core processors: audio stutter (VIctory-NVIDIA #1970, #4171).
+            "VICTORY_HEAP_SYNC_AT_SUBMIT=1", "VICTORY_HELPER_PRIORITY=0", "VICTORY_AMBIENT=0.8", "VICTORY_AMBIENT_AIR=1.5",
+            // Left out: the decal heap defrag and heat haze (foxhound's two), and LowSpec-Hound's 46 programs that only
+            // serve ray tracing, which is off (41 bvh_skinning and the indirect light probes' gather, shade and
+            // allocation passes): Dathinel/victory-4gb scripts/rt_work_off_hashes.txt, also in vix0e0e/VIctory-LITE.
+            "VICTORY_AMBIENT_SPECULAR=1", "VICTORY_EARLY_DEPTH=1", "VICTORY_LEAVE_OUT=02384a60fda6f2d0,731a39171b568298," +
+                "6b39336022e5e663,81dc252c4d183e30,ced45910ad577dcb,2cb480030989538a,207bf7d2f14a87e6,3cf39f4495b908d0," +
+                "c7aef9c89f12051f,cb90a66c7fe122aa,96d1ef386a0ddcfb,ca2c77616107b128,822e62ded676ef45,c7213dc64c67638b," +
+                "d28b4922384831fe,cd34b8dd52ee5c0c,9db486cee396e315,82a2ad6d07417d36,827b309e779552d7,90a0692af4320129," +
+                "9ffcaff533995118,904e7a51e3fab26c,b8e420aac4197681,dd24ff46af3ae6ee,60b09004fef7f2f1,8f9eb68d0c6dd5cf," +
+                "71ab19b0a4669299,d3022ba8427bc72c,77edaab306206e9a,4518151afe8c6c09,c968414adaaeb93d,e06a21f3cea46973," +
+                "b5a672a450b321e2,f16876929fa64f9f,878933b499cfa14d,75bd00da58a1615c,023439f44041b689,aff8936db59182b7," +
+                "a567b9ef845fb680,409e2cddc90b6d0d,952fd529dd779b27,1a77e876755eff12,64fe9fa3cb71d57f,ce33eeaaf36bce05," +
+                "cfd83392ec9ae408,3592426e3e9142d8,4a1a6cda9de2974b,14264103296aa43a",
             "VICTORY_PIPELINE_BOOK=1",
         };
 
@@ -547,7 +566,7 @@ namespace Foxhound
         // whether the shaders are gone through again.
         public static readonly string[] NotOfShaders = {
             "VICTORY_DLSS", "VICTORY_DLSS_MODE", "VICTORY_FRAMEGEN", "VICTORY_STREAMLINE_DIR", "VICTORY_VRAM_BUDGET_MB",
-            "VICTORY_FRAME_INTERVAL_MS", "VICTORY_RECORD", "VICTORY_TEXSPK_PASS_MS", "VICTORY_TEXTURE_SKIP_LEVELS", "VICTORY_LOG", "VICTORY_GAME_DIR", "VICTORY_LEVELS_ON_DEMAND", "VICTORY_RIPE_BLOCKS",
+            "VICTORY_FRAME_INTERVAL_MS", "VICTORY_RECORD", "VICTORY_TEXSPK_PASS_MS", "VICTORY_CARD_AWAKE", "VICTORY_FILL_TITLE", "VICTORY_PLACED_READS", "VICTORY_TEXTURE_SKIP_LEVELS", "VICTORY_LOG", "VICTORY_GAME_DIR", "VICTORY_LEVELS_ON_DEMAND", "VICTORY_RIPE_BLOCKS",
             "VICTORY_AMBIENT", "VICTORY_AMBIENT_AIR", "VICTORY_AMBIENT_SPECULAR", "VICTORY_DISPLAY", "VICTORY_LAUNCHER_KEYS", "VICTORY_CONTROLS_FILE",
             "VICTORY_PLACED_ORDER", "VICTORY_FRAMEGEN_FRAMES", "VICTORY_DATA_DIR", "VICTORY_GAMERTAG", "VICTORY_TEARING", "VICTORY_FSR_FRAMEGEN", "VICTORY_LEAVE_OUT", "VICTORY_HELPER_PRIORITY", "VICTORY_FG_RECT", "VICTORY_FG_BARS_CLEAR",
         };
