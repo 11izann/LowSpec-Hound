@@ -29,12 +29,13 @@ Una distribución de [foxhound](https://github.com/readmet3xt-lab/foxhound) prep
 
 ## Índice
 
-- [Novedades de v0.8.2-lowspec.1](#novedades-de-v082-lowspec1)
+- [Novedades de v0.8.2-lowspec.2](#novedades-de-v082-lowspec2)
 - [Qué es](#qué-es)
 - [Resultados](#resultados)
 - [Requisitos](#requisitos)
 - [Instalación en 3 pasos](#instalación-en-3-pasos)
 - [Ajustes del lanzador](#ajustes-del-lanzador)
+- [Panel de estadísticas (F3)](#panel-de-estadísticas-f3)
 - [Fallos conocidos](#fallos-conocidos)
 - [Reportar un problema](#reportar-un-problema)
 - [Hoja de ruta](#hoja-de-ruta)
@@ -45,15 +46,22 @@ Una distribución de [foxhound](https://github.com/readmet3xt-lab/foxhound) prep
 
 ---
 
-## Novedades de v0.8.2-lowspec.1
+## Novedades de v0.8.2-lowspec.2
 
 | | Novedad |
 |---|---|
-| 🚀 | **Instalación en 3 pasos**: el lanzador `LowSpec-Hound.exe` se configura solo. Descarga DLSS y FSR 3 de las webs oficiales de NVIDIA y AMD, crea su caché y viene ajustado para 8 GB / 16 GB. |
-| 🖼️ | **Texturas en calidad reducida** (nuevo): las texturas grandes se cargan a la mitad de tamaño. Ocupan 4 veces menos y llegan antes a la gráfica: **muchas menos zonas negras, de colores o árboles azules**. |
-| ⏱️ | **El doble de tiempo para subir texturas**: 16 ms por fotograma en vez de 8. |
-| 🎯 | **La distancia reducida se aplica sola** antes de cada partida. Ya no hace falta ningún script. |
-| 🦊 | Basado en **foxhound v0.8.2**: menos carga de procesador, partículas que antes faltaban, agua arreglada. |
+| 📊 | **Panel de estadísticas (F3)**: FPS, procesador, RAM, VRAM y gráficas de los dos últimos minutos, dentro del juego. [Más abajo](#panel-de-estadísticas-f3). |
+| ⚡ | **+12 % de FPS** en el mundo abierto con 6 núcleos (11,6 → 13,0), con menos trabajo de procesador por fotograma. |
+| 🔊 | **Audio con bastantes menos cortes**: el decodificador de audio tiene prioridad sobre los hilos de ayuda. |
+| 💡 | Interiores bien iluminados: se omiten solo pasadas de trazado de rayos que no se notan. |
+
+Antes, en v0.8.2-lowspec.1:
+
+- instalación en 3 pasos con un lanzador que se configura solo;
+- texturas en calidad reducida;
+- el doble de tiempo para subir texturas;
+- distancia reducida automática;
+- foxhound v0.8.2.
 
 Detalles en el [registro de cambios](CHANGELOG.md).
 
@@ -90,6 +98,18 @@ archivo de paginación de 32 GB. Versión del título: Xbox Series v1.0.2.1.
 | Texturas pendientes en mundo abierto | — | Hasta 14.000, algunas durante **minutos** | Se ponen al día en **segundos** |
 | FPS reales en mundo abierto | — (se cerraba) | 9–15 | **10–23** (×2 en pantalla con FSR 3) |
 | Imagen | — | Zonas negras, ruido de colores, árboles azules | **Mucho mejor**, con algún parpadeo suelto |
+
+**v0.8.2-lowspec.2** frente a v0.8.2-lowspec.1. Las dos se probaron con los mismos ajustes, los de
+[la captura](#ajustes-con-los-que-se-probó), en el mundo abierto:
+
+| | v0.8.2-lowspec.1 | **v0.8.2-lowspec.2** |
+|---|---|---|
+| FPS reales (media) | 11,6 | **13,0** (+12 %) |
+| Procesador por fotograma | 63 ms | **58 ms** |
+| Copias de memoria por fotograma | 31 ms | **28 ms** |
+| Cortes de audio | Frecuentes | **Bastantes menos** |
+| Tirones largos (más de 0,3 s) | En el 4,6 % de los segundos | En el 5,0 % (igual) |
+| Fallos de memoria / cierres | 0 / ninguno | **0 / ninguno** |
 
 ## Requisitos
 
@@ -172,20 +192,53 @@ Vienen así por defecto en LowSpec-Hound:
 | Dark areas | As tested (0.8) | Súbelo a 1.0 si lo ves muy oscuro; no afecta al rendimiento |
 | Frame rate | **30 fps** | El ritmo del título |
 | Log | **Full** | Para poder diagnosticar si algo falla |
+| Stats panel (F3) | **On** | Muestra el [panel de estadísticas](#panel-de-estadísticas-f3) dentro del juego |
 
 > [!TIP]
 > Con **32 GB de RAM o una gráfica de 12 GB o más**, prueba *Texture quality: Full* y *Draw distance: The game's own*
 > para ver el juego con todo su detalle.
 
+### Ajustes con los que se probó
+
+Así fue la prueba de v0.8.2-lowspec.2 en la RTX 3070 8 GB / 16 GB, y fue bien:
+
+<p align="center"><img src="docs/images/ajustes-probados.png" alt="Ajustes del lanzador con los que se probó v0.8.2-lowspec.2" width="520"></p>
+
+Lo único distinto de los ajustes por defecto es **Texture quality: Full**.
+
+- Con una gráfica de 8 GB fue bien: la VRAM se quedó en 6,1–6,6 GB de 7.
+- Si ves **zonas negras, de colores o texturas que no cargan**, vuelve a **Reduced**.
+
 `tools\distancia` contiene la versión manual de la distancia reducida (`APLICAR-DISTANCIA.bat` /
 `RESTAURAR-DISTANCIA.bat`), por si usas otro lanzador.
+
+## Panel de estadísticas (F3)
+
+Es una caja arriba a la izquierda del juego. **F3** la muestra y la oculta mientras juegas.
+
+| Línea | Qué indica |
+|---|---|
+| FPS / FRAME / LONGEST | Fotogramas por segundo reales, lo que dura cada uno y el más largo |
+| Segunda y tercera línea | Los ajustes en uso: consola, DLSS, generación de fotogramas y calidad de texturas |
+| DRAWS / DROPPED | Dibujos por fotograma y los que se pierden. Si *DROPPED* es alto, faltan objetos o salen coches verdes. |
+| SUBMIT BUSY / WAITS FOR GPU | El tiempo del procesador preparando cada fotograma, y lo que espera a la gráfica |
+| GPU BUSY / IDLE BEHIND US | El tiempo de la gráfica, y lo que espera al procesador |
+| CPU GAME / PC | Uso de procesador del juego y del PC entero. Cerca del 100 %: el procesador es el límite. |
+| RAM / FREE RAM / COMMIT LEFT | RAM del juego, RAM libre y memoria virtual que queda. Con poca *COMMIT LEFT* puede cerrarse. |
+| VRAM / SHARED | Memoria de la gráfica y la RAM que Windows le presta |
+| Gráficas | Los dos últimos minutos de FPS, procesador, RAM y VRAM |
+
+> [!TIP]
+> Si algo va mal, **una captura con el panel a la vista** es lo más útil para reportarlo.
 
 ## Fallos conocidos
 
 | Fallo | Por qué pasa | Estado |
 |---|---|---|
-| **Tirones**, y a veces sensación de **cámara lenta** | La capa gasta mucho procesador traduciendo la memoria de la consola; con 6 núcleos va al límite | Mejora con cada versión de foxhound |
-| **Microcortes de audio** | Mismo motivo: cuando el procesador va al límite, el audio llega tarde | En estudio |
+| **Tirones**, y a veces sensación de **cámara lenta** | La capa gasta mucho procesador traduciendo la memoria de la consola; con 6 núcleos va al límite (70–90 %) | Algo mejor en v0.8.2-lowspec.2 (+12 % FPS) |
+| **Microcortes de audio** | Mismo motivo: cuando el procesador va al límite, el audio llega tarde | **Bastantes menos** en v0.8.2-lowspec.2 |
+| **Puntos blancos brillantes** en suelos a la sombra de algunos interiores, como la casa de Jason | Rayos de sombra que no encuentran su geometría | Hay un arreglo en VIctory-NVIDIA; por portar |
+| **Coches verdes o grises** y objetos que faltan en algunos interiores | Dibujos que se pierden porque su pipeline aún no existe (foxhound #103). Se ve en *DROPPED*. | Hay un arreglo en otros forks; por portar |
 | **Calidad de imagen media-baja** | Texturas reducidas, perfil Series S y distancia reducida: es el precio de que quepa en 8 GB / 16 GB | Con más memoria, usa *Full* |
 | **Algún parpadeo de texturas** en zonas nuevas | Texturas que aún están llegando | Mucho menos que en v0.8.1-lowspec.1 |
 | **Primera vez en cada escena**: lenta y con objetos que faltan | Compila sus pipelines | Solo la primera vez |
@@ -199,7 +252,8 @@ Abre un [issue](https://github.com/11izann/LowSpec-Hound/issues/new/choose) y ad
 1. **El log de la partida**: el `lowspec-hound-<fecha>-<hora>.log` más reciente de
    `%LOCALAPPDATA%\LowSpec-Hound\logs\`. El botón **Logs** del lanzador abre esa carpeta.
 2. **El registro de cierres**, si lo hay: `%LOCALAPPDATA%\victory\data\7952987A\crashes.log`.
-3. Tu **gráfica, RAM, procesador, Windows**, y dónde estabas en el juego.
+3. Una **captura con el [panel F3](#panel-de-estadísticas-f3)** a la vista.
+4. Tu **gráfica, RAM, procesador, Windows**, y dónde estabas en el juego.
 
 Sin el log solo podemos adivinar.
 
@@ -211,7 +265,11 @@ Sin el log solo podemos adivinar.
 - [x] Más tiempo por fotograma para subir texturas.
 - [x] Texturas en calidad reducida.
 - [x] Lanzador que se configura solo: instalación en 3 pasos.
-- [ ] Menos tirones y microcortes de audio en procesadores de 6 núcleos.
+- [x] Panel de estadísticas (F3) en el juego.
+- [x] Menos carga de procesador y menos cortes de audio en procesadores de 6 núcleos.
+- [ ] Coches verdes y objetos que faltan: pipelines precompilados.
+- [ ] Puntos blancos en sombras de interiores.
+- [ ] Menos tirones.
 - [ ] Compilación automática de las versiones en GitHub Actions.
 
 ## Compilar desde el código
@@ -265,7 +323,12 @@ LowSpec-Hound añade:
 - el modo de texturas reducidas;
 - el lanzador que se configura solo y aplica la distancia reducida;
 - los ajustes probados para 8 GB / 16 GB;
+- el panel de estadísticas en todas las versiones;
+- la prioridad del decodificador de audio, idea de VIctory-NVIDIA;
 - la documentación en español.
+
+Los interruptores de procesador y la lista de pasadas omitidas vienen de
+[victory-4gb](https://github.com/Dathinel/victory-4gb) y [VIctory-Lite](https://github.com/didgori-1121/VIctory-Lite).
 
 ## Licencia
 
@@ -288,7 +351,17 @@ de sus webs oficiales cuando tú lo aceptas.
   world. Textures catch up within seconds instead of minutes; 10-23 real fps in the open world, doubled on screen
   with FSR 3.
 
-New in **v0.8.2-lowspec.1**:
+New in **v0.8.2-lowspec.2**:
+
+- **Stats panel (F3)** in every build. It shows fps, CPU and GPU time, CPU use, RAM, free RAM, commit, VRAM and
+  two minutes of graphs. F3 shows and hides it.
+- **+12 % fps** in the open world on a 6-core CPU (11.6 to 13.0).
+  - `FILL_TITLE`, `PLACED_READS`, `CARD_AWAKE=0` and `HELPER_PRIORITY=0` are on.
+  - 41 character ray-tracing passes are left out.
+- **Fewer audio cuts:** the audio decoder thread runs above the helper threads.
+- Tested settings: [screenshot](docs/images/ajustes-probados.png), with *Texture quality: Full*.
+
+From **v0.8.2-lowspec.1**:
 
 - **Based on foxhound v0.8.2.**
 - **3-step setup.** The `LowSpec-Hound.exe` launcher sets itself up:
@@ -310,7 +383,9 @@ Setup:
 Known issues on a 6-core CPU:
 
 - stutter, sometimes a slow-motion feel;
-- audio micro-cuts;
+- some audio micro-cuts, far fewer than before;
+- white sparkles on shaded floors in some interiors;
+- green or gray cars and missing objects in some interiors (dropped draws);
 - medium-low picture quality;
 - occasional texture flicker in new areas.
 
