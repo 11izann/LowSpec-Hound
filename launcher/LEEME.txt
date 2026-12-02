@@ -1,30 +1,50 @@
-﻿LowSpec-Hound - foxhound para PCs de 8 GB de VRAM y 16 GB de RAM
+﻿LowSpec-Hound v0.8.2-lowspec.3 - foxhound para PCs de 8 GB de VRAM y 16 GB de RAM
 No incluye nada del juego: necesitas tu propia copia.
-Guía completa y problemas: https://github.com/11izann/LowSpec-Hound
+Guía completa, con capturas: https://github.com/11izann/LowSpec-Hound
 
-CÓMO EMPEZAR
-1. (Una vez) Archivo de paginación de 32 GB y reinicio. Lo explica la guía.
-2. Abre LowSpec-Hound.exe y elige la carpeta de tu copia del juego.
-3. Acepta las preguntas del primer arranque:
+INSTALAR (primera vez)
+1. (Una vez) Archivo de paginación de 32 GB y reinicia el PC. Lo explica la guía.
+2. (Una vez, gráficas NVIDIA) Activa el modo para desarrolladores de Windows:
+   Configuración > Sistema > Opciones avanzadas > Para programadores >
+   "Modo para desarrolladores": Activado. Quita la mitad de los tirones largos.
+3. Abre LowSpec-Hound.exe y elige la carpeta de tu copia del juego.
+4. Acepta las preguntas del primer arranque:
    - descargar DLSS (archivos de NVIDIA) y FSR 3 (archivos de AMD) de sus webs oficiales;
    - dar más margen a la gráfica (pide permiso de administrador; reinicia el PC una vez).
-4. Pulsa Play.
+5. Pulsa "Recommended settings" y acepta. Después, PLAY.
 
-El lanzador ya viene ajustado para 8 GB / 16 GB: Series S, DLSS Balanced, FSR 3 2x,
-texturas en calidad reducida y distancia de detalle reducida (se aplica sola).
-La primera vez traduce los shaders (unos minutos); en "Compiling pipelines" puedes
-pulsar Skip para jugar ya.
+ACTUALIZAR (si ya tenías una versión anterior)
+1. Cierra el lanzador y el juego.
+2. Sustituye LowSpec-Hound.exe y victory.exe por los de este zip.
+   Tus ajustes, partidas y caché se conservan.
+3. Activa el modo para desarrolladores (paso 2 de arriba) si tienes NVIDIA.
+4. Abre el lanzador, BORRA todo lo que haya en "Further switches" y pulsa
+   "Recommended settings". Después, PLAY.
 
-PANEL DE ESTADÍSTICAS: F3 lo muestra y lo oculta en el juego (FPS, procesador, RAM, VRAM).
-Si algo va mal, manda una captura con el panel a la vista y el log (botón Logs).
-Si tu gráfica tiene 8 GB y va bien, puedes probar Texture quality: Full (más nitidez).
-Si salen zonas negras o de colores, vuelve a Reduced.
+LA PRIMERA VEZ que juegas traduce los shaders (unos minutos). En "Compiling pipelines":
+- gráfica de 8 GB: espera a unos 3.000 y pulsa Skip;
+- gráfica de 12 GB o más: si puedes, déjalo terminar una vez (2-3 horas).
+
+NOVEDADES: el juego ya no va a cámara lenta por debajo de 15 FPS (va a su velocidad
+hasta los 8 FPS: opción "Game speed"), la mitad de tirones largos con el modo para
+desarrolladores, panel F3 y lanzador nuevos en lila, y "Recommended settings" pone
+los ajustes probados. Todos los cambios: CHANGELOG en la guía.
+
+CONSEJO: cierra el navegador, Discord, Steam y lo que no uses antes de jugar.
+Con 16 GB de RAM, casi todos los tirones largos vienen de quedarse sin RAM libre.
+
+PANEL F3: lo muestra y lo oculta en el juego. Los números en amarillo están cerca de
+un límite y en rojo lo pasan. Si algo va mal, manda una captura con el panel a la vista
+y el log (botón Logs), o rellena el cuestionario de prueba de la guía.
 
 QUICK START (English)
 1. Set a 32 GB page file and restart (once).
-2. Open LowSpec-Hound.exe and choose the folder of your copy of the game.
-3. Accept the first-start questions (NVIDIA and AMD files from their own GitHub; card timeout).
-4. Press Play. F3 shows or hides the stats panel.
+2. NVIDIA: turn on Windows' Developer Mode (Settings > System > For developers), once.
+3. Open LowSpec-Hound.exe and choose the folder of your copy of the game.
+4. Accept the first-start questions, press "Recommended settings", then PLAY.
+Updating: replace LowSpec-Hound.exe and victory.exe, clear "Further switches",
+press "Recommended settings". F3 shows or hides the stats panel.
 
-Créditos / Credits: foxhound (readmet3xt-lab), VIctory (Marvisak), VIctory-NVIDIA y sus colaboradores.
+Créditos / Credits: foxhound (readmet3xt-lab), VIctory (Marvisak), VIctory-NVIDIA,
+VIctory-Neo (KyleS98) y sus colaboradores.
 Licencia / Licence: GPL-3.0-or-later (LICENSE). Código fuente / source: el repositorio.

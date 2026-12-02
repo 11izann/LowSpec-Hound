@@ -2,6 +2,106 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [v0.8.2-lowspec.3] - 2026-12-02
+
+### Añadido
+
+- **El juego va a velocidad real hasta los 8 FPS** (opción *Game speed* del lanzador; `VICTORY_SIM_STEP_MAX_MS`,
+  125 por defecto, `off` para el del juego).
+  - El juego mueve su mundo como mucho 1/15 de segundo por fotograma. Por debajo de 15 FPS iba a cámara lenta: a
+    11–12 FPS, al 60–75 % de su velocidad.
+  - Ahora el máximo es 1/8 de segundo. Se cambia solo en esa instrucción del juego (`+0x2226045`), que pasa a leer
+    el valor nuevo de un hueco vacío justo detrás. La constante original no se toca, por si otro código la usa.
+  - Antes de escribir nada se comprueban los bytes del juego con un hash. En otra versión del juego no se toca nada
+    y el log lo dice.
+- **El trabajo del driver de NVIDIA en segundo plano se apaga** en gráficas NVIDIA (`VICTORY_D3D12_BACKGROUND`:
+  `1` lo deja encendido). Idea de [VIctory-Neo](https://github.com/KyleS98/VIctory-Neo).
+  - Ese trabajo abre la caché de shaders del driver (unos 16 GB para este juego) y la revisa entera mientras bloquea
+    al juego.
+  - Windows solo lo permite con el **modo para desarrolladores** activado. Sin él no cambia nada (`ok=false` en el
+    log).
+  - En el PC de prueba, los segundos con un parón de más de 0,3 s bajaron del 11,4 % al 4,6 %, con los mismos FPS.
+- **Panel F3 rediseñado**, en lila y pixel art:
+  - el logo de LowSpec-Hound en píxeles;
+  - los FPS en grande, reales y con generación de fotogramas (`12 REAL / 24 FG`);
+  - la duración del fotograma, el **1 % más lento** (nuevo) y el fotograma más largo;
+  - una gráfica de FPS de dos minutos;
+  - bloques GPU, CPU, RAM y DRAW con barra de procesador. Los números se ponen **amarillos** cerca de un límite y
+    **rojos** al pasarlo; por ejemplo, la RAM libre en rojo por debajo de 1 GB;
+  - tres gráficas pequeñas: CPU, RAM y VRAM.
+
+  Se sigue dibujando dos veces por segundo y cuesta lo mismo que antes. Funciona en todos los formatos de pantalla,
+  también en HDR.
+- **Lanzador en lila y pixel art**: fondo violeta oscuro, el lila en lugar del naranja, el logo y el título
+  "LOWSPEC-HOUND" con la misma letra pixel del panel, y el botón PLAY en pixel. El logo es también el icono de la
+  ventana y del propio `LowSpec-Hound.exe`.
+- **Línea del PC en el log, cada 5 s**: uso de procesador del juego y del PC, RAM del juego, RAM libre, memoria
+  virtual que queda, VRAM y memoria compartida, con un aviso si la gráfica se pasa de su presupuesto.
+- **Línea por cada fotograma lento en el log** (`victory_gpu::long_frame`; `VICTORY_LONG_FRAMES=0` la quita). Se
+  escribe cuando un fotograma dura 1,6 veces lo normal y más de 45 ms, e incluye:
+  - en qué se le fue el tiempo: copias, texturas, espera a la gráfica…;
+  - **sus fallos de página** y **la RAM libre** en ese momento;
+  - los pipelines creados en él.
+
+  Idea de VIctory-Neo, ampliada para PCs de 16 GB.
+- **Opción *Memory hand-back*** (apagada por defecto; `VICTORY_LOW_MEMORY=0` la apaga). De VIctory-Neo.
+  - Devuelve a Windows la memoria que el juego no usa, cuando falta RAM libre o cuando el juego ocupa demasiado.
+  - Sirve en PCs de 32 GB. En 16 GB saltaba cada medio minuto y costó una cuarta parte de los FPS: por eso viene
+    apagada.
+- **Opción *Game speed*** en el lanzador: *Real time down to 8 fps* (por defecto) o *The title's*.
+- **Cuestionario de prueba** en GitHub, para que los probadores cuenten cómo les va cada versión. La lista de
+  versiones se actualiza sola con cada release.
+
+### Cambiado
+
+- **Recommended settings pone los ajustes probados**: Series S, DLSS Balanced, AMD FSR 3 2x, Fullscreen, VRAM y
+  texturas en Auto, texturas reducidas, Memory hand-back apagado, distancia reducida, agua con luz, zonas oscuras
+  0.8, 30 FPS, velocidad real, prioridad normal, log completo y panel encendido.
+  - Antes de aplicar enseña qué cambiaría.
+  - Avisa si hay 12 GB de gráfica o más (probar texturas *Full*) o 32 GB de RAM (probar la distancia del juego).
+  - En NVIDIA recomienda el modo para desarrolladores, y con 16 GB recuerda la paginación y cerrar programas.
+- **Series S es la resolución por defecto** en instalaciones nuevas.
+- **Menos hilos traduciendo las listas del juego**: una cuarta parte de los hilos del procesador, de 2 a 8. En 6
+  núcleos son 3 en vez de 8 (`VICTORY_THIN_THREADS=<n>` pone otro número). Idea de VIctory-Neo: con 8, esos hilos
+  peleaban con los del propio juego.
+- **Memoria de envíos ajustada** (`VICTORY_SEND_LOAD_SIZED=0`: como antes). Basado en VIctory-NVIDIA #3994:
+  - al cargar el mundo, un envío de 2,1 GB ya no crea un buffer de **4 GB**: se crea a su tamaño y no se guarda;
+  - los de 64–256 MB suben en pasos de 64 MB;
+  - los buffers grandes se sueltan en un hilo aparte, sin parar el envío de fotogramas.
+- **Dos arreglos de foxhound**: cuando termina un pipeline solo se despierta a quien lo esperaba, y los rangos de
+  memoria en vuelo se unen sin copias.
+- **Mapeo de memoria de una vez** (`VICTORY_MAP_ONCE=1`, **apagado** por defecto). Basado en VIctory-NVIDIA #3850.
+  En 16 GB metía más parones largos (14,7 % de los segundos frente a 5,8 %).
+- Los interruptores nuevos (y `D3D12_BACKGROUND`) ya no obligan a volver a traducir los shaders al cambiarlos.
+- README: instalación en 5 pasos, actualización desde una versión anterior, el modo para desarrolladores con
+  captura, y la explicación de los 8 FPS.
+
+### Probado
+
+- Equipo: RTX 3070 8 GB, i5-10400F (6 núcleos), 16 GB DDR4, Windows 11 y paginación de 32 GB. Recorrido: Hamlet
+  norte, una tienda y un tiroteo, con los ajustes recomendados.
+- 11–13 FPS reales y ningún cierre.
+- **El mundo va a velocidad real** (antes al 60–75 %).
+- Con el modo para desarrolladores: parones de más de 0,3 s en el 4,6 % de los segundos (11,4 % sin él).
+- El log nuevo muestra que **41 de 44 parones largos pasan con menos de 1 GB de RAM libre**, con unas 13 veces más
+  fallos de página de lo normal. Lo que queda de tirones es sobre todo la RAM.
+- Un probador con RTX 3060 12 GB, Ryzen 5 5600G y 32 GB: 12–15,5 FPS, y solo el 8–14 % de fotogramas de más de
+  0,1 s.
+
+### Fallos conocidos
+
+- Tirones con 16 GB, por falta de RAM libre. Con 32 GB hay muchos menos.
+- 11–13 FPS con 6 núcleos: el procesador es el límite.
+- Puntos blancos brillantes en suelos a la sombra de algunos interiores.
+- Coches verdes o grises y objetos que faltan (dibujos perdidos).
+- Bajo el agua se ve oscuro.
+
+### Descartado tras probarlo
+
+- **Texturas "Potato"** (dos niveles menos desde 512 píxeles): la gráfica se cerró al cargar el mundo. No se incluye.
+- **Limitar los FPS a 12** para que sean constantes: la mitad de los fotogramas ya pasan de 83 ms, así que no se
+  mantenía.
+
 ## [v0.8.2-lowspec.2] - 2026-12-01
 
 ### Añadido
