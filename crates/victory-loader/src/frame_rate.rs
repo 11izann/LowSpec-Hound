@@ -276,9 +276,112 @@ pub unsafe fn apply(base: usize, size: usize, rate: u32, sites: &[Site]) -> Vec<
         .collect()
 }
 
+/// The longest game-time step of one frame (LowSpec-Hound).
+///
+/// +0x2226040 makes each timer's step: the real time since the last frame,
+/// at least `1 / rate` and **at most 1/15 s**, a constant it loads at
+/// +0x2226045 (`vmovss xmm3, [+0x6159ec0]`, 0.0666667). A frame longer than
+/// 66.7 ms still moves game time 66.7 ms, so below 15 frames a second the
+/// world runs slow: at 11 to 12 (a 6-core PC with 16 GB of RAM) it ran at 60
+/// to 75 % of its speed, the "slow motion" players see.
+///
+/// `VICTORY_SIM_STEP_MAX_MS=<ms>` (50 to 250; 125 unless set; `off` or `0`
+/// leaves the title's 66.7) puts another longest step in its place: the load
+/// is pointed at four bytes of the int3 padding after that function
+/// (+0x2226128), which take the value. The title's constant, which other
+/// code may read, is left as it is. Both places are compared by their BLAKE3
+/// hash first (no bytes of the title are kept here); another build is left
+/// alone and said so. What it may cost: a longer step for whatever the title
+/// moves per frame (physics, animation) on the slowest frames, where 1/15 s
+/// was the console's own guard.
+pub const STEP_SITE: usize = 0x2226045;
+pub const STEP_SITE_LEN: usize = 8;
+pub const STEP_SITE_HASH: &str = "9082fef7daab6499dd4d8af5691386f329c40f24da2ab8a0d11c38273c58578f";
+pub const STEP_CAVE: usize = 0x2226128;
+pub const STEP_CAVE_HASH: &str = "397f93cd0c865d0948a1a0d9e74200ce0cc13063433a8dbd35d7281d43aed9c4";
+
+/// The longest step asked for, in milliseconds: `VICTORY_SIM_STEP_MAX_MS`,
+/// 125 unless set, `None` for the title's own (`off`, `0`, or not a number
+/// from 50 to 250, said why).
+pub fn asked_step_ms() -> Option<f32> {
+    step_ms_of(std::env::var("VICTORY_SIM_STEP_MAX_MS").ok().as_deref())
+}
+
+/// [`asked_step_ms`] of a switch's value.
+pub fn step_ms_of(spec: Option<&str>) -> Option<f32> {
+    match spec.map(str::trim) {
+        None | Some("") => Some(125.0),
+        Some("off") | Some("0") => None,
+        Some(v) => {
+            let ms = v.parse::<f32>().ok().filter(|ms| ms.is_finite() && (50.0..=250.0).contains(ms));
+            if ms.is_none() {
+                eprintln!("VIctory: VICTORY_SIM_STEP_MAX_MS={v}: expected milliseconds from 50 to 250, or off; the title's 66.7 kept");
+            }
+            ms
+        }
+    }
+}
+
+/// The load's new bytes: `vmovss xmm3, [rip + disp]` aimed at [`STEP_CAVE`].
+pub fn step_load() -> [u8; 8] {
+    let disp = (STEP_CAVE as i64 - (STEP_SITE + STEP_SITE_LEN) as i64) as i32;
+    let d = disp.to_le_bytes();
+    [0xc5, 0xfa, 0x10, 0x1d, d[0], d[1], d[2], d[3]]
+}
+
+/// Points the title's longest step at `ms` milliseconds (see [`STEP_SITE`]).
+///
+/// # Safety
+/// The image stays mapped and no thread runs its code yet.
+#[cfg(windows)]
+pub unsafe fn apply_step(base: usize, size: usize, ms: f32) -> Patched {
+    use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
+    use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    if STEP_CAVE + 4 > size || STEP_SITE + STEP_SITE_LEN > size {
+        return Patched::Failed("outside the image");
+    }
+    let (site, cave) = (base + STEP_SITE, base + STEP_CAVE);
+    // SAFETY: inside the mapped image (checked above).
+    let (there, padding) = unsafe {
+        (std::slice::from_raw_parts(site as *const u8, STEP_SITE_LEN), std::slice::from_raw_parts(cave as *const u8, 4))
+    };
+    if blake3::hash(there).to_hex().as_str() != STEP_SITE_HASH || blake3::hash(padding).to_hex().as_str() != STEP_CAVE_HASH {
+        return Patched::Differs;
+    }
+    // The whole span, value first, then the load that reads it.
+    let (from, len) = (site, STEP_CAVE + 4 - STEP_SITE);
+    let mut old = 0;
+    // SAFETY: the title's own bytes, made writable for this and put back;
+    // nothing runs them yet.
+    unsafe {
+        if VirtualProtect(from as *const _, len, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+            return Patched::Failed("Windows would not make it writable");
+        }
+        std::ptr::copy_nonoverlapping((ms / 1000.0).to_le_bytes().as_ptr(), cave as *mut u8, 4);
+        std::ptr::copy_nonoverlapping(step_load().as_ptr(), site as *mut u8, STEP_SITE_LEN);
+        VirtualProtect(from as *const _, len, old, &mut old);
+        FlushInstructionCache(GetCurrentProcess(), from as *const _, len);
+    }
+    Patched::Done
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_longest_step() {
+        assert_eq!(step_ms_of(None), Some(125.0));
+        assert_eq!(step_ms_of(Some("off")), None);
+        assert_eq!(step_ms_of(Some("0")), None);
+        assert_eq!(step_ms_of(Some("100")), Some(100.0));
+        assert_eq!(step_ms_of(Some("40")), None);
+        assert_eq!(step_ms_of(Some("fast")), None);
+        // vmovss xmm3, [rip+0xdb]: the padding is 0xdb bytes after the load's end.
+        assert_eq!(step_load(), [0xc5, 0xfa, 0x10, 0x1d, 0xdb, 0, 0, 0]);
+        assert!(STEP_SITE_HASH.len() == 64 && STEP_CAVE_HASH.len() == 64);
+    }
 
     #[test]
     fn intervals_and_rates() {

@@ -10879,6 +10879,124 @@ fn frame_times_line(intervals: &mut Vec<f32>) {
     intervals.clear();
 }
 
+/// A line for each frame that took much longer than the frames around it: what that one frame
+/// spent, where the frame-rate line only has the mean of its second
+/// (`victory_gpu::long_frame`; `VICTORY_LONG_FRAMES=0`: none; after KyleS98/VIctory-Neo).
+/// LowSpec-Hound adds what a 16 GB PC needs to tell its hitches apart: the PC's free memory at
+/// that moment, the page faults the process took in that frame (memory Windows had to bring
+/// back), and the host pipelines made in it or still waiting. A frame is long at 1.6 times the
+/// usual interval and 45 ms or more; the usual is a running mean of the frames that were not
+/// long. At most 10 lines a second.
+#[derive(Default)]
+struct LongFrames {
+    /// The counters as the last present found them: preparing and waiting for the card (us),
+    /// copies (us, bytes), textures (us, bytes), copying back (us, bytes), draws, page faults,
+    /// pipelines made.
+    seen: [u64; 11],
+    usual: f32,
+    frames: u64,
+    said: u32,
+    said_at: Option<std::time::Instant>,
+    /// The last present was a long frame that was said: the one after it is said too.
+    after: bool,
+    before: [f32; 2],
+}
+
+/// The process's page faults since it began (soft and hard alike).
+fn page_faults() -> u64 {
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut c = PROCESS_MEMORY_COUNTERS { cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
+    // SAFETY: our own process and a sized structure.
+    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
+    u64::from(c.PageFaultCount)
+}
+
+impl LongFrames {
+    fn present(&mut self, interval: f32) {
+        static ON: OnceLock<bool> = OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var_os("VICTORY_LONG_FRAMES").is_none_or(|v| v != "0")) {
+            return;
+        }
+        let cheap = [
+            SUBMISSION_US[0].load(Ordering::Relaxed),
+            SUBMISSION_US[1].load(Ordering::Relaxed),
+            PREPARING[0].load(Ordering::Relaxed),
+            PREPARING[1].load(Ordering::Relaxed),
+            PREPARING[2].load(Ordering::Relaxed),
+            PREPARING[3].load(Ordering::Relaxed),
+            COPY_BACK[0].load(Ordering::Relaxed),
+            COPY_BACK[1].load(Ordering::Relaxed),
+            crate::draw::drawn(),
+        ];
+        self.frames += 1;
+        let long = self.frames > 120 && self.usual > 0.0 && interval >= (self.usual * 1.6).max(45.0);
+        let after = std::mem::take(&mut self.after);
+        // (One call to Windows a frame, a few microseconds, so that each frame's own faults are
+        // known; the pipelines are a counter of ours.)
+        let (faults, made) = (page_faults(), crate::pipeline::made_so_far());
+        let now = [cheap[0], cheap[1], cheap[2], cheap[3], cheap[4], cheap[5], cheap[6], cheap[7], cheap[8], faults, made];
+        // (The frame-rate line takes the first eight back to zero: a counter under what it was
+        // has only this frame's part in it.)
+        let d: [u64; 11] = std::array::from_fn(|i| if now[i] >= self.seen[i] { now[i] - self.seen[i] } else { now[i] });
+        self.seen = now;
+        let before = self.before;
+        self.before = [before[1], interval];
+        let ms = |us: u64| us as f64 / 1000.0;
+        if after {
+            tracing::info!(
+                target: "victory_gpu::long_frame",
+                "the frame after a long one: {interval:.1} ms ({:.1} preparing, {:.1} waiting for the card, {} draws, {} page faults)",
+                ms(d[0]),
+                ms(d[1]),
+                d[8],
+                d[9]
+            );
+        }
+        if !long {
+            self.usual = if self.usual == 0.0 { interval } else { self.usual * 0.95 + interval * 0.05 };
+            return;
+        }
+        let second = self.said_at.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(1));
+        if !second {
+            self.said_at = Some(std::time::Instant::now());
+            self.said = 0;
+        }
+        if self.said >= 10 {
+            return;
+        }
+        self.said += 1;
+        self.after = true;
+        let mb = |bytes: u64| bytes as f64 / 1e6;
+        let free = crate::residency::physical_free() >> 20;
+        let ours = ms(d[0]) + ms(d[1]) + ms(d[6]);
+        tracing::info!(
+            target: "victory_gpu::long_frame",
+            "a long frame: {interval:.1} ms where {:.1} is usual: {:.1} preparing (copies {:.1} ms {:.1} MB, textures {:.1} ms \
+             {:.1} MB), {:.1} waiting for the card, {:.1} copying back {:.1} MB, {:.1} outside the submitting thread's count; \
+             {} draws; {} page faults in it, {} MB of the PC's memory free; {} host pipelines made in it, {} waiting; \
+             the two frames before it took {:.1} and {:.1} ms",
+            self.usual,
+            ms(d[0]),
+            ms(d[2]),
+            mb(d[3]),
+            ms(d[4]),
+            mb(d[5]),
+            ms(d[1]),
+            ms(d[6]),
+            mb(d[7]),
+            f64::from(interval) - ours,
+            d[8],
+            d[9],
+            free,
+            d[10],
+            crate::pipeline::making(),
+            before[0],
+            before[1]
+        );
+    }
+}
+
 struct Meter {
     since: std::time::Instant,
     frames: u32,
@@ -10890,6 +11008,8 @@ struct Meter {
     /// the last frame-rate line, in ms: what the average hides (stutter).
     last: std::time::Instant,
     intervals: Vec<f32>,
+    /// What the long frames' line remembers between presents ([`LongFrames`]).
+    long: LongFrames,
     /// The caption the window had, once read.
     caption: Option<Vec<u16>>,
 }
@@ -10906,6 +11026,7 @@ impl Meter {
             logged: now,
             last: now,
             intervals: Vec::with_capacity(512),
+            long: LongFrames::default(),
             caption: None,
         }
     }
@@ -10927,7 +11048,9 @@ impl Meter {
             self.copy_stats_frames += 1;
         }
         let now = std::time::Instant::now();
-        self.intervals.push((now - self.last).as_secs_f32() * 1000.0);
+        let interval = (now - self.last).as_secs_f32() * 1000.0;
+        self.intervals.push(interval);
+        self.long.present(interval);
         self.last = now;
         let elapsed = self.since.elapsed();
         if elapsed < std::time::Duration::from_secs(1) {

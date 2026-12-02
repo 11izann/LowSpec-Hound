@@ -1581,7 +1581,8 @@ pub fn map_aliases(ranges: &[(u64, u64, u64)]) -> bool {
 
 /// Whether a page-mapping copy of many ranges ([`map_aliases`], one mapping
 /// thread) takes the locks once for all of them rather than once a range
-/// (`VICTORY_MAP_ONCE`; on in LowSpec-Hound unless `=0`, opt-in in
+/// (`VICTORY_MAP_ONCE=1`; off by default here as there: on a 16 GB PC with it on,
+/// 14.7 % of seconds had a frame over 300 ms against 5.8 % with it off (2026-12-02); opt-in in
 /// trustno1-coder/VIctory-NVIDIA #3850 by duckey-dev).
 ///
 /// While the title streams, its render thread stood in such copies up to 64 ms
@@ -1601,8 +1602,8 @@ pub fn map_aliases(ranges: &[(u64, u64, u64)]) -> bool {
 /// where they waited for a range of it.
 fn map_once() -> bool {
     static ON: LazyLock<bool> = LazyLock::new(|| {
-        let on = std::env::var_os("VICTORY_MAP_ONCE").is_none_or(|v| v != "0");
-        tracing::info!(on, "page-mapping copies take their locks once a call (VICTORY_MAP_ONCE=0: a range at a time)");
+        let on = std::env::var_os("VICTORY_MAP_ONCE").is_some_and(|v| v == "1");
+        tracing::info!(on, "page-mapping copies take their locks once a call (VICTORY_MAP_ONCE=1; off unless asked)");
         on
     });
     *ON

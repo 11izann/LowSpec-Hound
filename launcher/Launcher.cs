@@ -477,9 +477,9 @@ namespace Foxhound
                     "All detail loaded: every texture level is put on the card. On demand: levels are loaded as they are needed; less memory, but on a full card textures stay blurry or missing (Series S test at 6 GB, 2026-11-28). Auto: all detail on every card."),
                 // LowSpec-Hound: the two settings for 8 GB cards and 16 GB of RAM.
                 new Opt("texquality", "Texture quality", false, "reduced",
-                    new string[] { "potato", "reduced", "full" },
-                    new string[] { "Potato: quarter size, the fastest (blurry)", "Reduced: big textures at half size (8 GB cards)", "Full (every texture at full size)" },
-                    "Potato: textures of 512 pixels or more are loaded from their third level (a quarter of the width and height, a sixteenth of the memory): the least for the card, the PC's memory and the processor's copies, and blurry up close. Reduced: textures of 1024 pixels or more from their second level (half the width and height, a quarter of the memory): fewer black, rainbow or blue surfaces on 8 GB cards. Full: as the game ships them."),
+                    new string[] { "reduced", "full" },
+                    new string[] { "Reduced: big textures at half size (8 GB cards)", "Full (every texture at full size)" },
+                    "Reduced: textures of 1024 pixels or more from their second level (half the width and height, a quarter of the memory): fewer black, rainbow or blue surfaces on 8 GB cards. Full: as the game ships them."),
                 new Opt("memory", "Memory hand-back", false, "off",
                     new string[] { "on", "off" },
                     new string[] { "On: untouched memory back to Windows (32 GB PCs; slower on 16 GB)", "Off: the game keeps all it took" },
@@ -500,6 +500,10 @@ namespace Foxhound
                     new string[] { "title", "40", "60" },
                     new string[] { "30 fps (the title's own)", "40 fps (experimental)", "60 fps (up to 60; uneven in busy scenes)" },
                     "The rate the title is told to run at (its own setting is 30; its frame time, its limiter and its simulation step follow, so the game is not faster, only smoother). The layer needs about 26 ms a frame in gameplay on the tested PC, so 40 is near what it reaches and 60 is not reached yet; frames then come as fast as they are made. Frame Generation doubles what is shown. Experimental: with 60 fps and DLSS two runs stopped where the world first loads (\"Failed to allocate upload buffer\", issue #9); at 30 fps one PC did too, with its memory for programs (RAM and page file) nearly used up."),
+                new Opt("simstep", "Game speed", false, "real",
+                    new string[] { "real", "title" },
+                    new string[] { "Real time down to 8 fps (LowSpec-Hound)", "The title's (slow motion below 15 fps)" },
+                    "The title moves its world at most 1/15 s a frame, so below 15 frames a second the game runs slow: at 11 to 12 fps the world moved at 60 to 75 % of its speed. Real time: up to 1/8 s a frame (VICTORY_SIM_STEP_MAX_MS=125), so the world keeps its speed down to 8 fps. The title's: as the console does it."),
                 new Opt("profile", "Profile", false, "1",
                     new string[] { "1", "2", "3", "4" },
                     new string[] { "Profile 1 (the saves so far)", "Profile 2", "Profile 3", "Profile 4" },
@@ -576,7 +580,7 @@ namespace Foxhound
         // whether the shaders are gone through again.
         public static readonly string[] NotOfShaders = {
             "VICTORY_DLSS", "VICTORY_DLSS_MODE", "VICTORY_FRAMEGEN", "VICTORY_STREAMLINE_DIR", "VICTORY_VRAM_BUDGET_MB",
-            "VICTORY_FRAME_INTERVAL_MS", "VICTORY_RECORD", "VICTORY_PANEL", "VICTORY_TEXSPK_PASS_MS", "VICTORY_CARD_AWAKE", "VICTORY_FILL_TITLE", "VICTORY_PLACED_READS", "VICTORY_TEXTURE_SKIP_LEVELS", "VICTORY_TEXTURE_SKIP_MIN", "VICTORY_THIN_THREADS", "VICTORY_LOW_MEMORY", "VICTORY_TRIM", "VICTORY_TRIM_MB", "VICTORY_TRIM_SET_MB", "VICTORY_MAP_ONCE", "VICTORY_SEND_LOAD_SIZED", "VICTORY_LOG", "VICTORY_GAME_DIR", "VICTORY_LEVELS_ON_DEMAND", "VICTORY_RIPE_BLOCKS",
+            "VICTORY_FRAME_INTERVAL_MS", "VICTORY_RECORD", "VICTORY_PANEL", "VICTORY_TEXSPK_PASS_MS", "VICTORY_CARD_AWAKE", "VICTORY_FILL_TITLE", "VICTORY_PLACED_READS", "VICTORY_TEXTURE_SKIP_LEVELS", "VICTORY_TEXTURE_SKIP_MIN", "VICTORY_THIN_THREADS", "VICTORY_LOW_MEMORY", "VICTORY_TRIM", "VICTORY_TRIM_MB", "VICTORY_TRIM_SET_MB", "VICTORY_MAP_ONCE", "VICTORY_SEND_LOAD_SIZED", "VICTORY_SIM_STEP_MAX_MS", "VICTORY_LONG_FRAMES", "VICTORY_D3D12_BACKGROUND", "VICTORY_LOG", "VICTORY_GAME_DIR", "VICTORY_LEVELS_ON_DEMAND", "VICTORY_RIPE_BLOCKS",
             "VICTORY_AMBIENT", "VICTORY_AMBIENT_AIR", "VICTORY_AMBIENT_SPECULAR", "VICTORY_DISPLAY", "VICTORY_LAUNCHER_KEYS", "VICTORY_CONTROLS_FILE",
             "VICTORY_PLACED_ORDER", "VICTORY_FRAMEGEN_FRAMES", "VICTORY_DATA_DIR", "VICTORY_GAMERTAG", "VICTORY_TEARING", "VICTORY_FSR_FRAMEGEN", "VICTORY_LEAVE_OUT", "VICTORY_HELPER_PRIORITY", "VICTORY_FG_RECT", "VICTORY_FG_BARS_CLEAR",
         };
@@ -638,7 +642,8 @@ namespace Foxhound
             if (textures == "ondemand") env["VICTORY_LEVELS_ON_DEMAND"] = "1";
             // LowSpec-Hound: big block-compressed textures from their second level (resource::skip_levels).
             if (s.Get("texquality", "reduced") == "reduced") env["VICTORY_TEXTURE_SKIP_LEVELS"] = "1";
-            if (s.Get("texquality", "reduced") == "potato") { env["VICTORY_TEXTURE_SKIP_LEVELS"] = "2"; env["VICTORY_TEXTURE_SKIP_MIN"] = "512"; }
+            // (Potato, two levels from 512 texels, ended a run in a removed device on 2026-12-01: taken out; a stored "potato" counts as reduced.)
+            if (s.Get("texquality", "reduced") == "potato") env["VICTORY_TEXTURE_SKIP_LEVELS"] = "1";
             if (s.Get("memory", "off") == "off") env["VICTORY_LOW_MEMORY"] = "0";
             env["VICTORY_AMBIENT"] = s.Get("ambient", "0.8");
             env["VICTORY_DISPLAY"] = s.Get("display", "fullscreen");
@@ -669,6 +674,7 @@ namespace Foxhound
             if (!File.Exists(ControlSet.FilePath)) new ControlSet().Save();
             env["VICTORY_CONTROLS_FILE"] = ControlSet.FilePath;
             if (CacheDir(s).Length > 0) env["VICTORY_CACHE_DIR"] = CacheDir(s);
+            if (s.Get("simstep", "real") == "title") env["VICTORY_SIM_STEP_MAX_MS"] = "off";
             string fps = s.Get("fps", "title");
             if (fps == "40") env["VICTORY_FRAME_INTERVAL_MS"] = "25";
             else if (fps == "60") env["VICTORY_FRAME_INTERVAL_MS"] = "16.667";

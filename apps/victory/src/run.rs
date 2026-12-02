@@ -336,6 +336,20 @@ pub fn run(
             None => println!("frame rate: our clock {ms} ms; the title's own rate (30) left as it is"),
         }
     }
+    // The longest game-time step of a frame (VICTORY_SIM_STEP_MAX_MS, 125 ms
+    // unless set; `off`: the title's 1/15 s), so that below 15 frames a
+    // second the world keeps its speed (LowSpec-Hound).
+    #[cfg(windows)]
+    if execute && let Some(ms) = victory_loader::frame_rate::asked_step_ms() {
+        use victory_loader::frame_rate::{Patched, apply_step};
+        let size = image.info().size_of_image as usize;
+        // SAFETY: the image stays mapped and nothing of it has run yet.
+        match unsafe { apply_step(image.base(), size, ms) } {
+            Patched::Done => println!("game time: the longest step of a frame is now {ms} ms, where the title's is 66.7 ms (VICTORY_SIM_STEP_MAX_MS=off: the title's)"),
+            Patched::Differs => println!("game time: not patched, the title's bytes there are not the ones expected (another build?)"),
+            Patched::Failed(why) => println!("game time: not patched ({why})"),
+        }
+    }
     if !execute {
         println!("not executing (pass --execute to start the title)");
         return Ok(());
