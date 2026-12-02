@@ -22,6 +22,7 @@ body:
       description: "La de la release que descargaste. La más nueva está arriba."
       options:
         # versions:start
+        - "v0.8.2-lowspec.3"
         - "v0.8.2-lowspec.2"
         - "v0.8.2-lowspec.1"
         - "v0.8.1-lowspec.1"
