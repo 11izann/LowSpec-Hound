@@ -14,6 +14,13 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $exe = Join-Path $out 'LowSpec-Hound.exe'
 & $csc -nologo -target:winexe -platform:x64 -optimize+ "-out:$exe" -r:System.dll -r:System.Drawing.dll -r:System.Windows.Forms.dll (Join-Path $repo 'launcher\Launcher.cs')
 if ($LASTEXITCODE -ne 0) { throw 'the launcher did not compile' }
+# The logo as the executable's icon: the launcher writes it from its own dots, then is built again with it.
+$ico = Join-Path $out 'logo.ico'
+& $exe --write-icon $ico | Out-Null
+if (Test-Path $ico) {
+    & $csc -nologo -target:winexe -platform:x64 -optimize+ "-out:$exe" "-win32icon:$ico" -r:System.dll -r:System.Drawing.dll -r:System.Windows.Forms.dll (Join-Path $repo 'launcher\Launcher.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'the launcher did not compile with its icon' }
+}
 "built $exe"
 if ($Package) {
     # The layer, built here so that no path of this PC is left in the program (the compiler writes source paths

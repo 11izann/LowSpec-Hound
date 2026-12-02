@@ -25,20 +25,13 @@ const EVERY: Duration = Duration::from_millis(500);
 /// A character's dots, and with the space beside and below it.
 const GLYPH: (u32, u32) = (5, 7);
 const CELL: (u32, u32) = (6, 9);
-/// Characters in a line, lines, and the box's rim in dots.
-const COLUMNS: u32 = 40;
-const LINES: u32 = 15;
-const RIM: u32 = 3;
-
-/// Graphs under the text (LowSpec-Hound, after VIctory-NVIDIA's panel): the
-/// frame rate, the game's CPU, its memory against the PC's, the card's
-/// memory against its budget. Each [`GRAPH`] dots high with [`GRAPH_GAP`]
-/// below, one sample a dot across the box, the newest on the right (two
-/// minutes at [`EVERY`]).
-const GRAPHS: u32 = 4;
-const GRAPH: u32 = 16;
-const GRAPH_GAP: u32 = 3;
-const HISTORY: usize = (COLUMNS * CELL.0) as usize;
+/// The graphs' samples (LowSpec-Hound): the frame rate (0 to 30), the game's CPU, its memory
+/// against the PC's, the card's memory against its budget; one a dot across the large graph,
+/// the newest on the right (two minutes at [`EVERY`]).
+const GRAPHS: usize = 4;
+const HISTORY: usize = (W - 8) as usize;
+/// Frame times kept for the 1 % low.
+const TIMES: usize = 600;
 
 /// The texts are put into one of these in turn: the card reads the others,
 /// at most half a second old.
@@ -119,84 +112,351 @@ const fn glyph(c: u8) -> [u8; 7] {
     }
 }
 
+// ── LowSpec-Hound's look (2026-12-02) ─────────────────────────────────────
+// A dark box with a lilac rim, the logo in pixels at the top left, the frame
+// rate in large type, a graph of it, then tagged blocks (GPU, CPU, RAM, DRAW)
+// whose numbers turn amber near a limit and red past it, three small graphs
+// and a footer. Painted in dots of a palette ([`PALETTE`]), each dot `scale`
+// pixels each way; still made twice a second on the CPU and copied as before.
+
+/// The box in dots.
+const W: u32 = 250;
+const H: u32 = 196;
+
+/// The palette, sRGB. Indices are what a [`Canvas`] holds.
+const BG: u8 = 0;
+const RIM_C: u8 = 1;
+const TEXT_C: u8 = 2;
+const DIM: u8 = 3;
+const ACCENT: u8 = 4;
+const WARN: u8 = 5;
+const BAD: u8 = 6;
+const FILL: u8 = 7;
+const GRID: u8 = 8;
+const TAG: u8 = 9;
+const LOGO: [u8; 4] = [10, 11, 12, 13];
+const PALETTE: [[u8; 3]; 14] = [
+    [0x12, 0x0a, 0x1c], // background
+    [0xb4, 0x55, 0xff], // rim
+    [0xec, 0xe6, 0xf5], // text
+    [0x8c, 0x7f, 0xa3], // dim text
+    [0xc8, 0x6b, 0xff], // accent
+    [0xff, 0xc9, 0x4d], // near a limit
+    [0xff, 0x54, 0x68], // past it
+    [0x5e, 0x24, 0x9c], // graph fill
+    [0x2a, 0x1c, 0x3a], // grid
+    [0x24, 0x16, 0x3a], // a block's tag
+    [0x5b, 0x1a, 0x8c], // logo, darkest
+    [0x8e, 0x35, 0xd6],
+    [0xb4, 0x55, 0xff],
+    [0xe9, 0xb8, 0xff], // logo, the eyes' light
+];
+
+/// The logo's left half, 15 dots of 26 rows (mirrored for the right): `.` none, `1` to `4`
+/// [`LOGO`]'s shades. Redrawn in dots from LowSpec-Hound's logo.
+const LOGO_HALF: [&str; 26] = [
+    "......121......",
+    ".....1221......",
+    "....122........",
+    "....223........",
+    "...2233........",
+    "..22233........",
+    ".122331........",
+    ".222331..11....",
+    ".223331..134...",
+    "2223331..1221..",
+    "2223331........",
+    "2223331........",
+    "2223331........",
+    ".223331........",
+    "..23331........",
+    "..22331........",
+    "...2331........",
+    "....231........",
+    "...............",
+    ".......1.......",
+    ".......22......",
+    ".......2231....",
+    ".......22333222",
+    ".......22223333",
+    ".........222233",
+    "...........2222",
+];
+
 /// The box's size in pixels, a dot being `scale` of them each way.
 const fn size(scale: u32) -> (u32, u32) {
-    (
-        (COLUMNS * CELL.0 + 2 * RIM) * scale,
-        (LINES * CELL.1 + GRAPHS * (GRAPH + GRAPH_GAP) + 2 * RIM) * scale,
-    )
+    (W * scale, H * scale)
 }
 
-/// Pixels to a dot for a picture that high: a 720-line screenshot of it
-/// shows one and a third.
+/// Pixels to a dot for a picture that high.
 fn scale(height: u32) -> u32 {
     (height / 540).max(1)
 }
 
-/// Whether a dot of the picture of `lines` and `graphs` is white.
-fn lit(lines: &[String], graphs: &[Vec<f32>], x: u32, y: u32) -> bool {
-    let (Some(x), Some(y)) = (x.checked_sub(RIM), y.checked_sub(RIM)) else {
-        return false;
-    };
-    if let Some(below) = y.checked_sub(LINES * CELL.1) {
-        return graph_lit(graphs, x, below);
-    }
-    if x % CELL.0 >= GLYPH.0 || y % CELL.1 >= GLYPH.1 || x / CELL.0 >= COLUMNS {
-        return false;
-    }
-    let Some(&c) = lines.get((y / CELL.1) as usize).and_then(|l| l.as_bytes().get((x / CELL.0) as usize)) else {
-        return false;
-    };
-    (glyph(c.to_ascii_uppercase())[(y % CELL.1) as usize] >> (GLYPH.0 - 1 - x % CELL.0)) & 1 != 0
+/// Dots of palette indices.
+struct Canvas {
+    dots: Vec<u8>,
 }
 
-/// Whether a dot `below` the lines, `x` across, is white: a bar as high as
-/// the sample in its column (0 to 1 of the graph's scale), and a dotted line
-/// at the bottom of each graph.
-fn graph_lit(graphs: &[Vec<f32>], x: u32, below: u32) -> bool {
-    let (i, within) = ((below / (GRAPH + GRAPH_GAP)) as usize, below % (GRAPH + GRAPH_GAP));
-    let width = COLUMNS * CELL.0;
-    if i >= GRAPHS as usize || within >= GRAPH || x >= width {
-        return false;
+impl Canvas {
+    fn new() -> Canvas {
+        Canvas { dots: vec![BG; (W * H) as usize] }
     }
-    if within == GRAPH - 1 {
-        return x.is_multiple_of(2);
+
+    fn dot(&mut self, x: u32, y: u32, c: u8) {
+        if x < W && y < H {
+            self.dots[(y * W + x) as usize] = c;
+        }
     }
-    let Some(samples) = graphs.get(i) else {
-        return false;
-    };
-    // The newest on the right.
-    let back = (width - 1 - x) as usize;
-    let Some(&value) = samples.len().checked_sub(1 + back).and_then(|k| samples.get(k)) else {
-        return false;
-    };
-    let high = (value.clamp(0.0, 1.0) * (GRAPH - 1) as f32).round() as u32;
-    within + high >= GRAPH - 1
+
+    fn rect(&mut self, x: u32, y: u32, w: u32, h: u32, c: u8) {
+        for yy in y..(y + h).min(H) {
+            for xx in x..(x + w).min(W) {
+                self.dots[(yy * W + xx) as usize] = c;
+            }
+        }
+    }
+
+    /// `s` from `x`, `y` (its top), each glyph dot `big` dots; the x after it.
+    fn text(&mut self, x: u32, y: u32, s: &str, c: u8, big: u32) -> u32 {
+        let mut at = x;
+        for ch in s.bytes() {
+            let rows = glyph(ch.to_ascii_uppercase());
+            for (r, row) in rows.iter().enumerate() {
+                for col in 0..GLYPH.0 {
+                    if (row >> (GLYPH.0 - 1 - col)) & 1 != 0 {
+                        self.rect(at + col * big, y + r as u32 * big, big, big, c);
+                    }
+                }
+            }
+            at += CELL.0 * big;
+        }
+        at
+    }
+
+    /// Spans of text in their colours, one after the other.
+    fn spans(&mut self, x: u32, y: u32, spans: &[(String, u8)], big: u32) -> u32 {
+        spans.iter().fold(x, |at, (s, c)| self.text(at, y, s, *c, big))
+    }
+
+    fn logo(&mut self, x: u32, y: u32) {
+        for (r, half) in LOGO_HALF.iter().enumerate() {
+            let left: Vec<u8> = half.bytes().collect();
+            let row: Vec<u8> = left.iter().copied().chain(left.iter().rev().copied()).collect();
+            for (k, d) in row.iter().enumerate() {
+                if (b'1'..=b'4').contains(d) {
+                    self.dot(x + k as u32, y + r as u32, LOGO[usize::from(d - b'1')]);
+                }
+            }
+        }
+    }
+
+    /// A graph of `samples` (0 to 1, the newest on the right) in `w` by `h` dots: a grid line at
+    /// each quarter, the area under it filled and its top drawn.
+    fn graph(&mut self, x: u32, y: u32, w: u32, h: u32, samples: &[f32], label: &str) {
+        self.rect(x, y, w, h, BG);
+        for q in 1..4 {
+            let gy = y + h * q / 4;
+            for gx in (x..x + w).step_by(2) {
+                self.dot(gx, gy, GRID);
+            }
+        }
+        for col in 0..w {
+            let back = (w - 1 - col) as usize;
+            let Some(&v) = samples.len().checked_sub(1 + back).and_then(|k| samples.get(k)) else {
+                continue;
+            };
+            let top = ((1.0 - v.clamp(0.0, 1.0)) * (h - 1) as f32).round() as u32;
+            for yy in top + 1..h {
+                self.dot(x + col, y + yy, FILL);
+            }
+            self.dot(x + col, y + top, ACCENT);
+        }
+        self.rect(x, y, label.len() as u32 * CELL.0 + 3, CELL.1 + 1, BG);
+        self.text(x + 2, y + 2, label, DIM, 1);
+    }
+
+    /// A tagged block: the tag on the left, two lines beside it.
+    fn block(&mut self, y: u32, tag: &str, lines: [&[(String, u8)]; 2]) {
+        self.rect(4, y, 30, 18, TAG);
+        self.rect(4, y, 2, 18, ACCENT);
+        self.text(9, y + 6, tag, ACCENT, 1);
+        self.spans(39, y + 1, lines[0], 1);
+        self.spans(39, y + 10, lines[1], 1);
+    }
+
+    /// A bar `frac` full in `c`.
+    fn bar(&mut self, x: u32, y: u32, w: u32, h: u32, frac: f64, c: u8) {
+        self.rect(x, y, w, h, GRID);
+        self.rect(x, y, ((frac.clamp(0.0, 1.0) * f64::from(w)).round() as u32).min(w), h, c);
+    }
 }
 
-/// The bytes of a black and a white pixel of a swap chain's format.
-fn colours(format: DXGI_FORMAT) -> Option<[&'static [u8]; 2]> {
-    Some(match format {
-        DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_B8G8R8A8_UNORM => [&[0, 0, 0, 0xFF], &[0xFF; 4]],
-        DXGI_FORMAT_R10G10B10A2_UNORM => [&[0, 0, 0, 0xC0], &[0xFF; 4]],
-        // Halves of 0 and 1.
-        DXGI_FORMAT_R16G16B16A16_FLOAT => [
-            &[0, 0, 0, 0, 0, 0, 0, 0x3C],
-            &[0, 0x3C, 0, 0x3C, 0, 0x3C, 0, 0x3C],
+/// The colour of a number against limits: [`WARN`] from `warn` on, [`BAD`] from `bad` on (for
+/// a number that is worse lower, give `warn` over `bad`).
+fn level(v: f64, warn: f64, bad: f64) -> u8 {
+    let (warned, badly) = if warn <= bad { (v >= warn, v >= bad) } else { (v <= warn, v <= bad) };
+    if badly {
+        BAD
+    } else if warned {
+        WARN
+    } else {
+        TEXT_C
+    }
+}
+
+/// What the box shows, as numbers (made twice a second).
+#[derive(Clone, Default)]
+struct View {
+    fps: f64,
+    /// Frames shown for each made (2 with frame generation).
+    shown: f64,
+    ms: f64,
+    worst: f64,
+    low1: f64,
+    settings: String,
+    vram: (f64, f64, f64),
+    gpu_busy: f64,
+    gpu_idle: f64,
+    cpu: (f64, f64),
+    submit: f64,
+    wait_gpu: f64,
+    ram: (f64, f64, f64, f64, f64),
+    draws: f64,
+    dropped: f64,
+    up_mb: (f64, f64, f64),
+    cost_us: f64,
+}
+
+fn s(text: impl Into<String>, c: u8) -> (String, u8) {
+    (text.into(), c)
+}
+
+/// The box as palette indices.
+fn canvas(v: &View, graphs: &[Vec<f32>]) -> Canvas {
+    let mut c = Canvas::new();
+    // The rim, two dots of lilac.
+    c.rect(0, 0, W, 2, RIM_C);
+    c.rect(0, H - 2, W, 2, RIM_C);
+    c.rect(0, 0, 2, H, RIM_C);
+    c.rect(W - 2, 0, 2, H, RIM_C);
+    c.logo(5, 5);
+    // The frame rate, large.
+    let fps = format!("{:.0}", v.fps);
+    let mut head = vec![s(fps, ACCENT), s(" REAL", TEXT_C)];
+    if v.shown > 1.0 {
+        head.extend([s(" / ", DIM), s(format!("{:.0}", v.fps * v.shown), ACCENT), s(" FG", TEXT_C)]);
+    }
+    c.spans(41, 6, &head, 2);
+    c.spans(
+        41,
+        25,
+        &[
+            s("FRAME ", DIM),
+            s(format!("{:.0}", v.ms), TEXT_C),
+            s("  1% ", DIM),
+            s(format!("{:.0}", v.low1), level(v.low1, 8.0, 5.0)),
+            s("  MAX ", DIM),
+            s(format!("{:.0}", v.worst), level(v.worst, 150.0, 300.0)),
         ],
+        1,
+    );
+    c.text(5, 36, &v.settings, DIM, 1);
+    c.graph(4, 47, W - 8, 30, graphs.first().map_or(&[][..], |g| g), "FPS  2 MIN");
+    let gb = |b: f64| format!("{b:.1}");
+    let (used, budget, shared) = v.vram;
+    let vram_ratio = if budget > 0.0 { used / budget } else { 0.0 };
+    c.block(
+        81,
+        "GPU",
+        [
+            &[s("VRAM ", DIM), s(format!("{}/{} GB", gb(used), gb(budget)), level(vram_ratio, 0.92, 0.99)), s("  SHARED ", DIM), s(gb(shared), TEXT_C)],
+            &[s("BUSY ", DIM), s(format!("{:.1}", v.gpu_busy), TEXT_C), s("  IDLE BEHIND ", DIM), s(format!("{:.1}", v.gpu_idle), TEXT_C)],
+        ],
+    );
+    let (game, pc) = v.cpu;
+    c.block(
+        101,
+        "CPU",
+        [
+            &[s("GAME ", DIM), s(format!("{game:.0}%"), TEXT_C), s("  PC ", DIM), s(format!("{pc:.0}%"), level(pc, 88.0, 97.0))],
+            &[s("PREP ", DIM), s(format!("{:.1}", v.submit), level(v.submit, 50.0, 80.0)), s("  WAIT GPU ", DIM), s(format!("{:.1}", v.wait_gpu), TEXT_C)],
+        ],
+    );
+    c.bar(178, 102, 66, 5, pc / 100.0, if pc >= 97.0 { BAD } else if pc >= 88.0 { WARN } else { ACCENT });
+    let (private, working, free, total, commit) = v.ram;
+    c.block(
+        121,
+        "RAM",
+        [
+            &[s("USED ", DIM), s(format!("{} GB", gb(private)), TEXT_C), s("  FREE ", DIM), s(format!("{}/{:.0}", gb(free), total), level(free, 2.5, 1.0))],
+            &[s("COMMIT LEFT ", DIM), s(gb(commit), level(commit, 4.0, 1.5)), s("  IN RAM ", DIM), s(gb(working), TEXT_C)],
+        ],
+    );
+    c.block(
+        141,
+        "DRAW",
+        [
+            &[s("DRAWS ", DIM), s(format!("{:.0}", v.draws), TEXT_C), s("  DROPPED ", DIM), s(format!("{:.0}", v.dropped), level(v.dropped, 200.0, 1000.0))],
+            &[s("MB UP ", DIM), s(format!("{:.0}", v.up_mb.0), TEXT_C), s("  TEX ", DIM), s(format!("{:.0}", v.up_mb.1), TEXT_C), s("  BACK ", DIM), s(format!("{:.0}", v.up_mb.2), TEXT_C)],
+        ],
+    );
+    let small = (W - 8 - 8) / 3;
+    for (i, label) in ["CPU", "RAM", "VRAM"].iter().enumerate() {
+        let samples = graphs.get(i + 1).map_or(&[][..], |g| g);
+        c.graph(4 + i as u32 * (small + 4), 162, small, 18, samples, label);
+    }
+    c.spans(5, 185, &[s("F3 HIDES  ", DIM), s(format!("PANEL {:.0} US", v.cost_us), DIM)], 1);
+    c.text(W - 5 - 13 * CELL.0, 185, "LOWSPEC-HOUND", ACCENT, 1);
+    c
+}
+
+/// A palette colour as a swap chain's format holds it; `None` for a format we do not paint.
+fn colour_bytes(format: DXGI_FORMAT, [r, g, b]: [u8; 3]) -> Option<Vec<u8>> {
+    let linear = |c: u8| {
+        let c = f32::from(c) / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    Some(match format {
+        DXGI_FORMAT_R8G8B8A8_UNORM => vec![r, g, b, 0xFF],
+        DXGI_FORMAT_B8G8R8A8_UNORM => vec![b, g, r, 0xFF],
+        DXGI_FORMAT_R10G10B10A2_UNORM => {
+            let ten = |c: u8| u32::from(c) * 1023 / 255;
+            (ten(r) | ten(g) << 10 | ten(b) << 20 | 3 << 30).to_le_bytes().to_vec()
+        }
+        // scRGB: linear halves.
+        DXGI_FORMAT_R16G16B16A16_FLOAT => [linear(r), linear(g), linear(b), 1.0].iter().flat_map(|v| half(*v).to_le_bytes()).collect(),
         _ => return None,
     })
 }
 
+/// A half of `v` (0 to 1).
+fn half(v: f32) -> u16 {
+    if v <= 0.0 {
+        return 0;
+    }
+    let bits = v.to_bits();
+    let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
+    if exp <= 0 {
+        0
+    } else if exp >= 31 {
+        0x7c00
+    } else {
+        ((exp as u32) << 10 | ((bits >> 13) & 0x3ff)) as u16
+    }
+}
+
 /// The box as rows of `pitch` bytes.
-fn painted(lines: &[String], graphs: &[Vec<f32>], scale: u32, colours: [&[u8]; 2], pitch: usize) -> Vec<u8> {
-    let (width, height) = size(scale);
-    let bytes = colours[0].len();
+fn painted(view: &View, graphs: &[Vec<f32>], scale: u32, format: DXGI_FORMAT, pitch: usize) -> Option<Vec<u8>> {
+    let palette: Vec<Vec<u8>> = PALETTE.iter().map(|c| colour_bytes(format, *c)).collect::<Option<_>>()?;
+    let bytes = palette[0].len();
+    let dots = canvas(view, graphs).dots;
+    let (_, height) = size(scale);
     let mut out = vec![0; pitch * height as usize];
-    for y in 0..height / scale {
+    for y in 0..H {
         let top = pitch * (y * scale) as usize;
-        for x in 0..width / scale {
-            let colour = colours[usize::from(lit(lines, graphs, x, y))];
+        for x in 0..W {
+            let colour = &palette[usize::from(dots[(y * W + x) as usize])];
             for i in 0..scale {
                 let at = top + (x * scale + i) as usize * bytes;
                 out[at..at + bytes].copy_from_slice(colour);
@@ -206,7 +466,7 @@ fn painted(lines: &[String], graphs: &[Vec<f32>], scale: u32, colours: [&[u8]; 2
             out.copy_within(top..top + pitch, top + i * pitch);
         }
     }
-    out
+    Some(out)
 }
 
 /// The counters read for it. They grow, and go back to 0 with the frame-rate
@@ -313,62 +573,83 @@ struct Pc {
     commit_left: u64,
 }
 
-/// The lines of the settings this run has: the console profile, then DLSS's
-/// mode, frame generation and LowSpec-Hound's texture quality (read once,
-/// from what the launcher set; each within [`COLUMNS`]).
-fn settings_lines() -> &'static [String; 2] {
-    static LINES_: OnceLock<[String; 2]> = OnceLock::new();
-    LINES_.get_or_init(|| {
+/// The settings this run has, in one short line (read once, from what the launcher set): the
+/// console profile, DLSS's mode, frame generation and the texture quality; and the frames
+/// shown for each made.
+fn settings_line() -> &'static (String, f64) {
+    static LINE: OnceLock<(String, f64)> = OnceLock::new();
+    LINE.get_or_init(|| {
         let var = |name: &str| std::env::var(name).unwrap_or_default();
         let console = match crate::console::current() {
             crate::console::Console::SeriesS => "SERIES S",
             crate::console::Console::SeriesX => "SERIES X",
         };
-        let dlss = if var("VICTORY_DLSS") == "1" { format!("DLSS {}", var("VICTORY_DLSS_MODE")) } else { "DLSS OFF".to_owned() };
-        let frames = if var("VICTORY_FSR_FRAMEGEN") == "1" {
-            "FSR3 2X"
-        } else if var("VICTORY_FRAMEGEN") == "1" {
-            "DLSS FG"
+        let dlss = if var("VICTORY_DLSS") == "1" {
+            let mode = var("VICTORY_DLSS_MODE").to_uppercase();
+            let short = match mode.as_str() {
+                "BALANCED" => "BAL".to_owned(),
+                "PERFORMANCE" => "PERF".to_owned(),
+                "ULTRAPERFORMANCE" | "ULTRA_PERFORMANCE" => "ULTRA".to_owned(),
+                "QUALITY" => "QUAL".to_owned(),
+                other => other.chars().take(5).collect(),
+            };
+            format!("DLSS {short}")
         } else {
-            "FG OFF"
+            "DLSS OFF".to_owned()
+        };
+        let (frames, shown) = if var("VICTORY_FSR_FRAMEGEN") == "1" {
+            ("FSR3 2X", 2.0)
+        } else if var("VICTORY_FRAMEGEN") == "1" {
+            ("DLSS FG", 2.0)
+        } else {
+            ("FG OFF", 1.0)
         };
         let textures = match var("VICTORY_TEXTURE_SKIP_LEVELS").trim() {
             "" | "0" => "TEX FULL",
-            "1" => "TEX REDUCED",
-            _ => "TEX POTATO",
+            _ => "TEX REDUCED",
         };
-        [format!("LOWSPEC-HOUND  {console}"), format!("{dlss}  {frames}  {textures}").to_uppercase()]
+        (format!("{console}  {dlss}  {frames}  {textures}"), shown)
     })
 }
 
-/// The line that names the graphs, top to bottom.
-const LEGEND: &str = "GRAPHS 2 MIN: FPS/60 CPU RAM/PC VRAM";
+/// The 1 % low of `times` (ms), in frames a second.
+fn low1(times: &std::collections::VecDeque<f32>) -> f64 {
+    if times.is_empty() {
+        return 0.0;
+    }
+    let mut sorted: Vec<f32> = times.iter().copied().collect();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let k = ((sorted.len() as f64 * 0.99) as usize).min(sorted.len() - 1);
+    1e3 / f64::from(sorted[k]).max(0.001)
+}
 
-/// The text. `c`: [`Counters`] per frame, `ms` a frame's time, `worst` the
-/// longest frame's, `cost` what this takes of a frame, in microseconds, `pc`
-/// the PC's CPU and memory.
-fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, cost: f64, pc: Pc, host: &Host) -> Vec<String> {
+/// The numbers. `c`: [`Counters`] per frame, `ms` a frame's time, `worst` the longest frame's,
+/// `cost` what this takes of a frame, in microseconds, `pc` the PC's CPU and memory.
+fn view(c: &[f64; COUNTERS], ms: f64, worst: f64, low: f64, cost: f64, pc: Pc, host: &Host) -> View {
     let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
     let (working, private) = process_memory();
     let [budget, used, _, shared] = host.video_memory().unwrap_or_default();
     let idle = (c[1] / 1e3).min(ms);
-    let [name, settings] = settings_lines();
-    vec![
-        format!("FPS {:.1}  FRAME {ms:.1} MS  LONGEST {worst:.0}", 1e3 / ms.max(0.001)),
-        name.clone(),
-        settings.clone(),
-        format!("DRAWS {:.0}  DROPPED {:.0}", c[10], c[8]),
-        format!("SUBMIT BUSY {:.1}  WAITS FOR GPU {:.1}", c[0] / 1e3, c[3] / 1e3),
-        format!("GPU BUSY {:.1}  IDLE BEHIND US {:.1}", ms - idle, c[2] / 1e3),
-        format!("RECORDING {:.0} MS  COPY BACK {:.1}", c[9] / 1e6, c[5] / 1e3),
-        format!("MB UP {:.0}  TEXTURES {:.0}  BACK {:.0}", c[7] / 1e6, c[4] / 1e6, c[6] / 1e6),
-        format!("CPU GAME {:.0}%  PC {:.0}%", pc.cpu_game, pc.cpu_pc),
-        format!("RAM {:.1} GB  IN MEMORY {:.1}", gb(private), gb(working)),
-        format!("FREE RAM {:.1}/{:.0} GB  COMMIT LEFT {:.1}", gb(pc.free), gb(pc.total), gb(pc.commit_left)),
-        format!("VRAM {:.1}/{:.1} GB  SHARED {:.1}", gb(used), gb(budget), gb(shared)),
-        format!("THIS PANEL {:.0} US A FRAME", cost),
-        LEGEND.to_owned(),
-    ]
+    let (settings, shown) = settings_line();
+    View {
+        fps: 1e3 / ms.max(0.001),
+        shown: *shown,
+        ms,
+        worst,
+        low1: low,
+        settings: settings.clone(),
+        vram: (gb(used), gb(budget), gb(shared)),
+        gpu_busy: ms - idle,
+        gpu_idle: c[2] / 1e3,
+        cpu: (pc.cpu_game, pc.cpu_pc),
+        submit: c[0] / 1e3,
+        wait_gpu: c[3] / 1e3,
+        ram: (gb(private), gb(working), gb(pc.free), gb(pc.total), gb(pc.commit_left)),
+        draws: c[10],
+        dropped: c[8],
+        up_mb: (c[7] / 1e6, c[4] / 1e6, c[6] / 1e6),
+        cost_us: cost,
+    }
 }
 
 /// The buffers of a box that size and format.
@@ -390,7 +671,7 @@ unsafe impl Send for Buffers {}
 impl Buffers {
     fn new(host: &Host, format: DXGI_FORMAT, scale: u32) -> Option<Buffers> {
         let (width, height) = size(scale);
-        let pitch = (width * colours(format)?[0].len() as u32).next_multiple_of(256);
+        let pitch = (width * colour_bytes(format, PALETTE[0])?.len() as u32).next_multiple_of(256);
         let bytes = u64::from(pitch) * u64::from(height);
         let uploads = (0..UPLOADS).map(|_| host.upload_buffer(bytes)).collect::<Option<Vec<_>>>()?;
         let heap = D3D12_HEAP_PROPERTIES {
@@ -417,9 +698,8 @@ impl Buffers {
         Some(Buffers { format, scale, pitch, uploads, card: card?, turn: 0, fresh: false })
     }
 
-    fn write(&mut self, lines: &[String], graphs: &[Vec<f32>]) {
-        let Some(colours) = colours(self.format) else { return };
-        let picture = painted(lines, graphs, self.scale, colours, self.pitch as usize);
+    fn write(&mut self, view: &View, graphs: &[Vec<f32>]) {
+        let Some(picture) = painted(view, graphs, self.scale, self.format, self.pitch as usize) else { return };
         self.turn = (self.turn + 1) % UPLOADS;
         // SAFETY: a mapped upload buffer of the picture's size, which the card read a second or more ago.
         unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), self.uploads[self.turn].1, picture.len()) };
@@ -436,7 +716,7 @@ pub(super) struct Panel {
     /// What this took since the last text.
     cost: Duration,
     before: Counters,
-    lines: Vec<String>,
+    view: Option<View>,
     changed: bool,
     buffers: Option<Buffers>,
     failed: bool,
@@ -444,6 +724,8 @@ pub(super) struct Panel {
     history: Vec<Vec<f32>>,
     /// [`cpu_times`] at the last text, and when.
     cpu: Option<((u64, u64, u64), Instant)>,
+    /// The last [`TIMES`] frame times, ms, for the 1 % low.
+    times: std::collections::VecDeque<f32>,
 }
 
 impl Panel {
@@ -456,12 +738,13 @@ impl Panel {
             worst: 0.0,
             cost: Duration::ZERO,
             before: Counters::default(),
-            lines: Vec::new(),
+            view: None,
             changed: false,
             buffers: None,
             failed: false,
-            history: vec![Vec::new(); GRAPHS as usize],
+            history: vec![Vec::new(); GRAPHS],
             cpu: None,
+            times: std::collections::VecDeque::with_capacity(TIMES),
         }
     }
 
@@ -477,7 +760,7 @@ impl Panel {
         let (_, private) = process_memory();
         let [budget, used, ..] = host.video_memory().unwrap_or_default();
         let ratio = |a: u64, b: u64| if b == 0 { 0.0 } else { a as f32 / b as f32 };
-        let samples = [(fps / 60.0) as f32, (cpu_game / 100.0) as f32, ratio(private, total), ratio(used, budget)];
+        let samples = [(fps / 30.0) as f32, (cpu_game / 100.0) as f32, ratio(private, total), ratio(used, budget)];
         for (graph, sample) in self.history.iter_mut().zip(samples) {
             if graph.len() == HISTORY {
                 graph.remove(0);
@@ -504,7 +787,12 @@ impl Panel {
             self.frames = 0;
         }
         self.frames += 1;
-        self.worst = self.worst.max((now - self.last).as_secs_f64() * 1e3);
+        let interval = (now - self.last).as_secs_f64() * 1e3;
+        self.worst = self.worst.max(interval);
+        if self.times.len() == TIMES {
+            self.times.pop_front();
+        }
+        self.times.push_back(interval as f32);
         self.last = now;
         let elapsed = now - self.since;
         if elapsed < EVERY && !(line && elapsed * 2 >= EVERY) {
@@ -518,7 +806,7 @@ impl Panel {
         let cost = self.cost.as_secs_f64() * 1e6 / frames;
         let ms = elapsed.as_secs_f64() * 1e3 / frames;
         let pc = self.sample(1e3 / ms.max(0.001), host);
-        self.lines = text(&c, ms, self.worst, cost, pc, host);
+        self.view = Some(view(&c, ms, self.worst, low1(&self.times), cost, pc, host));
         self.changed = true;
         (self.since, self.frames, self.worst) = (now, 0, 0.0);
         self.cost = now.elapsed();
@@ -534,7 +822,7 @@ impl Panel {
         (width, height): (u32, u32),
         format: DXGI_FORMAT,
     ) {
-        if !shown().load(Ordering::Relaxed) || self.lines.is_empty() || self.failed {
+        if !shown().load(Ordering::Relaxed) || self.view.is_none() || self.failed {
             return;
         }
         let began = Instant::now();
@@ -551,7 +839,9 @@ impl Panel {
         }
         let Some(buffers) = &mut self.buffers else { return };
         if std::mem::take(&mut self.changed) {
-            buffers.write(&self.lines, &self.history);
+            if let Some(view) = &self.view {
+                buffers.write(view, &self.history);
+            }
         }
         let (w, h) = size(scale);
         let list = &list.list;
@@ -618,26 +908,89 @@ mod tests {
         }
     }
 
+    fn sample_view() -> View {
+        View {
+            fps: 11.8,
+            shown: 2.0,
+            ms: 84.7,
+            worst: 149.0,
+            low1: 6.5,
+            settings: "SERIES S  DLSS BAL  FSR3 2X  TEX REDUCED".to_owned(),
+            vram: (6.6, 7.0, 5.2),
+            gpu_busy: 55.0,
+            gpu_idle: 24.8,
+            cpu: (72.0, 91.0),
+            submit: 58.3,
+            wait_gpu: 1.9,
+            ram: (20.9, 8.1, 0.8, 15.9, 15.5),
+            draws: 6410.0,
+            dropped: 183.0,
+            up_mb: (23.0, 15.0, 2.0),
+            cost_us: 173.0,
+        }
+    }
+
+    fn sample_graphs() -> Vec<Vec<f32>> {
+        (0..GRAPHS)
+            .map(|g| (0..HISTORY).map(|i| (0.35 + 0.1 * g as f32 + 0.15 * ((i as f32 + g as f32 * 7.0) / 9.0).sin()).clamp(0.0, 1.0)).collect())
+            .collect()
+    }
+
     #[test]
     fn a_box_is_painted() {
-        let lines = vec!["I".to_owned(), " i".to_owned()];
+        let view = sample_view();
         for scale in [1, 2, 4] {
             let (width, height) = size(scale);
             let pitch = (width * 4).next_multiple_of(256) as usize;
-            let colours = colours(DXGI_FORMAT_R10G10B10A2_UNORM).unwrap();
-            let picture = painted(&lines, &[], scale, colours, pitch);
+            let picture = painted(&view, &sample_graphs(), scale, DXGI_FORMAT_B8G8R8A8_UNORM, pitch).unwrap();
             assert_eq!(picture.len(), pitch * height as usize);
-            let at = |x: u32, y: u32| &picture[y as usize * pitch + x as usize * 4..][..4];
-            // The rim is black, the first letter's top row lit in its middle.
-            assert_eq!(at(0, 0), colours[0]);
-            assert_eq!(at((RIM + 2) * scale, RIM * scale), colours[1]);
-            assert_eq!(at((RIM + 2) * scale + scale - 1, RIM * scale + scale - 1), colours[1]);
-            assert_eq!(at(RIM * scale, RIM * scale), colours[0]);
-            // Small letters are shown as capitals, a line and a cell on.
-            assert_eq!(at((RIM + CELL.0 + 2) * scale, (RIM + CELL.1) * scale), colours[1]);
-            // Nothing past a line's end.
-            assert_eq!(at((RIM + CELL.0 * 2 + 2) * scale, (RIM + CELL.1) * scale), colours[0]);
+            let at = |x: u32, y: u32| picture[y as usize * pitch + x as usize * 4..][..4].to_vec();
+            let bgra = |[r, g, b]: [u8; 3]| vec![b, g, r, 0xFF];
+            // The rim is lilac, inside it the dark ground, and the logo's darkest shade where its
+            // left horn begins (dot 6, 0 of the logo at 5, 5).
+            assert_eq!(at(0, 0), bgra(PALETTE[usize::from(RIM_C)]));
+            assert_eq!(at(3 * scale, 3 * scale), bgra(PALETTE[usize::from(BG)]));
+            assert_eq!(at((5 + 6) * scale, 5 * scale), bgra(PALETTE[usize::from(LOGO[0])]));
         }
+        assert!(painted(&view, &[], 1, DXGI_FORMAT_R16G16B16A16_FLOAT, 4096).is_some());
+        assert!(painted(&view, &[], 1, DXGI_FORMAT_R10G10B10A2_UNORM, 4096).is_some());
+    }
+
+    #[test]
+    fn limits_colour_the_numbers() {
+        assert_eq!(level(0.5, 2.5, 1.0), BAD);
+        assert_eq!(level(2.0, 2.5, 1.0), WARN);
+        assert_eq!(level(4.0, 2.5, 1.0), TEXT_C);
+        assert_eq!(level(99.0, 88.0, 97.0), BAD);
+        assert_eq!(level(50.0, 88.0, 97.0), TEXT_C);
+        let times: std::collections::VecDeque<f32> = (0..100).map(|i| if i == 50 { 200.0 } else { 80.0 }).collect();
+        // The slowest of 100 is their 1 %: 200 ms, 5 a second.
+        assert!((low1(&times) - 5.0).abs() < 0.01);
+    }
+
+    /// The box as a BMP, for a look (`VICTORY_PANEL_PREVIEW=<file>`).
+    #[test]
+    #[ignore = "writes a picture to look at"]
+    fn preview() {
+        let Some(path) = std::env::var_os("VICTORY_PANEL_PREVIEW") else { return };
+        let scale = 2;
+        let (w, h) = size(scale);
+        let pitch = (w * 4) as usize;
+        let picture = painted(&sample_view(), &sample_graphs(), scale, DXGI_FORMAT_B8G8R8A8_UNORM, pitch).unwrap();
+        let data = w * h * 4;
+        let mut bmp = Vec::new();
+        bmp.extend(b"BM");
+        bmp.extend((54 + data).to_le_bytes());
+        bmp.extend([0u8; 4]);
+        bmp.extend(54u32.to_le_bytes());
+        bmp.extend(40u32.to_le_bytes());
+        bmp.extend((w as i32).to_le_bytes());
+        bmp.extend((-(h as i32)).to_le_bytes());
+        bmp.extend(1u16.to_le_bytes());
+        bmp.extend(32u16.to_le_bytes());
+        bmp.extend([0u8; 24]);
+        bmp.extend(&picture);
+        std::fs::write(path, bmp).unwrap();
     }
 
     #[test]

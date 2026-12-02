@@ -966,18 +966,22 @@ namespace Foxhound
         protected override void OnLoad(EventArgs e)
         {
             if (!fitted) { fitted = true; Scaling.Fit(this); }
+            if (Pixel.AppIcon != null) Icon = Pixel.AppIcon;
             base.OnLoad(e);
         }
     }
 
+    // LowSpec-Hound's look (2026-12-02): dark violet ground, lilac accent, the logo and the
+    // titles in the same dots as the in-game stats panel (victory-gpu host/panel.rs).
     static class Theme
     {
-        public static readonly Color Back = Color.FromArgb(24, 26, 31);
-        public static readonly Color Panel = Color.FromArgb(34, 37, 44);
-        public static readonly Color Text = Color.FromArgb(232, 234, 238);
-        public static readonly Color Dim = Color.FromArgb(160, 166, 178);
-        public static readonly Color Accent = Color.FromArgb(232, 142, 48);
-        public static readonly Color Good = Color.FromArgb(120, 200, 130);
+        public static readonly Color Back = Color.FromArgb(18, 10, 28);
+        public static readonly Color Panel = Color.FromArgb(32, 20, 50);
+        public static readonly Color Text = Color.FromArgb(236, 230, 245);
+        public static readonly Color Dim = Color.FromArgb(163, 150, 186);
+        public static readonly Color Accent = Color.FromArgb(180, 85, 255);
+        public static readonly Color AccentDark = Color.FromArgb(94, 36, 156);
+        public static readonly Color Good = Color.FromArgb(120, 210, 150);
         public static readonly Font Body = Scaling.Font("Segoe UI", 9.5f);
         public static readonly Font Small = Scaling.Font("Segoe UI", 8.5f);
         public static readonly Font Head = Scaling.Font("Segoe UI Semibold", 17f);
@@ -987,11 +991,29 @@ namespace Foxhound
             Button b = new Button();
             b.Text = text;
             b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderColor = accent ? Accent : Color.FromArgb(70, 75, 88);
+            b.FlatAppearance.BorderColor = accent ? Accent : AccentDark;
+            b.FlatAppearance.BorderSize = 2;
+            b.FlatAppearance.MouseOverBackColor = accent ? Color.FromArgb(200, 120, 255) : Color.FromArgb(48, 28, 76);
+            b.FlatAppearance.MouseDownBackColor = accent ? AccentDark : Color.FromArgb(60, 34, 96);
             b.BackColor = accent ? Accent : Panel;
-            b.ForeColor = accent ? Color.Black : Text;
+            b.ForeColor = accent ? Back : Text;
             b.Font = accent ? Scaling.Font("Segoe UI Semibold", 10.5f) : Body;
             b.Height = 34;
+            b.Cursor = Cursors.Hand;
+            if (accent)
+            {
+                // The accent button's text in dots, as the panel's.
+                b.Paint += delegate(object sender, PaintEventArgs e)
+                {
+                    Button self = (Button)sender;
+                    string t = self.Text.ToUpperInvariant();
+                    int dot = Math.Max(2, self.Height / 14);
+                    int tw = Pixel.Width(t, dot), th = 7 * dot;
+                    Color ground = self.ClientRectangle.Contains(self.PointToClient(Cursor.Position)) ? self.FlatAppearance.MouseOverBackColor : self.BackColor;
+                    using (SolidBrush g = new SolidBrush(ground)) e.Graphics.FillRectangle(g, 2, 2, self.Width - 4, self.Height - 4);
+                    Pixel.Text(e.Graphics, t, (self.Width - tw) / 2, (self.Height - th) / 2, dot, Back);
+                };
+            }
             return b;
         }
 
@@ -1000,6 +1022,154 @@ namespace Foxhound
             Label l = new Label();
             l.Text = text; l.Font = font; l.ForeColor = color; l.BackColor = Color.Transparent; l.AutoSize = true;
             return l;
+        }
+    }
+
+    // The dots LowSpec-Hound draws in: the font and the logo of the in-game stats panel.
+    static class Pixel
+    {
+        // Seven rows of five dots, the leftmost the highest bit (as panel.rs's `glyph`).
+        static readonly Dictionary<char, int[]> Glyphs = new Dictionary<char, int[]>
+        {
+            {'0', new[]{14,17,19,21,25,17,14}}, {'1', new[]{4,12,4,4,4,4,14}}, {'2', new[]{14,17,1,6,8,16,31}},
+            {'3', new[]{30,1,1,14,1,1,30}}, {'4', new[]{2,6,10,18,31,2,2}}, {'5', new[]{31,16,30,1,1,17,14}},
+            {'6', new[]{6,8,16,30,17,17,14}}, {'7', new[]{31,1,2,2,4,4,4}}, {'8', new[]{14,17,17,14,17,17,14}},
+            {'9', new[]{14,17,17,15,1,2,12}}, {'A', new[]{4,10,17,17,31,17,17}}, {'B', new[]{30,17,17,30,17,17,30}},
+            {'C', new[]{15,16,16,16,16,16,15}}, {'D', new[]{30,17,17,17,17,17,30}}, {'E', new[]{31,16,16,30,16,16,31}},
+            {'F', new[]{31,16,16,30,16,16,16}}, {'G', new[]{15,16,16,19,17,17,15}}, {'H', new[]{17,17,17,31,17,17,17}},
+            {'I', new[]{14,4,4,4,4,4,14}}, {'J', new[]{7,2,2,2,2,18,12}}, {'K', new[]{17,18,20,24,20,18,17}},
+            {'L', new[]{16,16,16,16,16,16,31}}, {'M', new[]{17,27,21,21,17,17,17}}, {'N', new[]{17,25,25,21,19,19,17}},
+            {'O', new[]{14,17,17,17,17,17,14}}, {'P', new[]{30,17,17,30,16,16,16}}, {'Q', new[]{14,17,17,17,21,18,13}},
+            {'R', new[]{30,17,17,30,20,18,17}}, {'S', new[]{15,16,16,14,1,1,30}}, {'T', new[]{31,4,4,4,4,4,4}},
+            {'U', new[]{17,17,17,17,17,17,14}}, {'V', new[]{17,17,17,17,17,10,4}}, {'W', new[]{17,17,17,21,21,27,17}},
+            {'X', new[]{17,17,10,4,10,17,17}}, {'Y', new[]{17,17,10,4,4,4,4}}, {'Z', new[]{31,1,2,4,8,16,31}},
+            {'.', new[]{0,0,0,0,0,12,12}}, {'/', new[]{1,2,2,4,8,8,16}}, {'-', new[]{0,0,0,31,0,0,0}},
+            {'%', new[]{25,26,2,4,8,11,19}}, {':', new[]{0,12,12,0,12,12,0}}, {' ', new[]{0,0,0,0,0,0,0}},
+        };
+
+        public static int Width(string s, int dot) { return s.Length == 0 ? 0 : (s.Length * 6 - 1) * dot; }
+
+        public static void Text(Graphics g, string s, int x, int y, int dot, Color c)
+        {
+            using (SolidBrush b = new SolidBrush(c))
+            {
+                foreach (char ch in s.ToUpperInvariant())
+                {
+                    int[] rows;
+                    if (Glyphs.TryGetValue(ch, out rows))
+                        for (int r = 0; r < 7; r++)
+                            for (int k = 0; k < 5; k++)
+                                if (((rows[r] >> (4 - k)) & 1) != 0) g.FillRectangle(b, x + k * dot, y + r * dot, dot, dot);
+                    x += 6 * dot;
+                }
+            }
+        }
+
+        // The logo's left half, 15 dots by 26 rows, mirrored for the right: '.' none, '1' to '4'
+        // its shades from the darkest (as panel.rs's LOGO_HALF).
+        static readonly string[] LogoHalf =
+        {
+            "......121......", ".....1221......", "....122........", "....223........", "...2233........",
+            "..22233........", ".122331........", ".222331..11....", ".223331..134...", "2223331..1221..",
+            "2223331........", "2223331........", "2223331........", ".223331........", "..23331........",
+            "..22331........", "...2331........", "....231........", "...............", ".......1.......",
+            ".......22......", ".......2231....", ".......22333222", ".......22223333", ".........222233",
+            "...........2222",
+        };
+        static readonly Color[] Shades =
+        {
+            Color.FromArgb(91, 26, 140), Color.FromArgb(142, 53, 214), Color.FromArgb(180, 85, 255), Color.FromArgb(233, 184, 255),
+        };
+        public const int LogoW = 30, LogoH = 26;
+
+        public static void Logo(Graphics g, int x, int y, int dot)
+        {
+            for (int r = 0; r < LogoH; r++)
+            {
+                string half = LogoHalf[r];
+                for (int k = 0; k < LogoW; k++)
+                {
+                    char d = k < 15 ? half[k] : half[LogoW - 1 - k];
+                    if (d < '1' || d > '4') continue;
+                    using (SolidBrush b = new SolidBrush(Shades[d - '1'])) g.FillRectangle(b, x + k * dot, y + r * dot, dot, dot);
+                }
+            }
+        }
+
+        // The logo centred on a square of `size` pixels, transparent around it.
+        public static Bitmap LogoBitmap(int size)
+        {
+            Bitmap bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                int dot = Math.Max(1, size / (LogoW + 2));
+                Logo(g, (size - LogoW * dot) / 2, (size - LogoH * dot) / 2, dot);
+            }
+            return bmp;
+        }
+
+        static Icon icon;
+        // The windows' icon, made once from the logo.
+        public static Icon AppIcon
+        {
+            get
+            {
+                if (icon == null)
+                {
+                    try { icon = Icon.FromHandle(LogoBitmap(64).GetHicon()); } catch (Exception) { icon = null; }
+                }
+                return icon;
+            }
+        }
+
+        // An .ico of the logo at 16, 32, 48 and 256 pixels (PNG frames), for the build to put on the
+        // executable (`LowSpec-Hound.exe --write-icon <file>`).
+        public static void WriteIcon(string path)
+        {
+            int[] sizes = { 16, 32, 48, 256 };
+            List<byte[]> frames = new List<byte[]>();
+            foreach (int s in sizes)
+                using (Bitmap b = LogoBitmap(s))
+                using (MemoryStream m = new MemoryStream())
+                {
+                    b.Save(m, System.Drawing.Imaging.ImageFormat.Png);
+                    frames.Add(m.ToArray());
+                }
+            using (BinaryWriter w = new BinaryWriter(File.Create(path)))
+            {
+                w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
+                int offset = 6 + 16 * sizes.Length;
+                for (int i = 0; i < sizes.Length; i++)
+                {
+                    w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i])); w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                    w.Write((byte)0); w.Write((byte)0); w.Write((short)1); w.Write((short)32);
+                    w.Write(frames[i].Length); w.Write(offset);
+                    offset += frames[i].Length;
+                }
+                foreach (byte[] f in frames) w.Write(f);
+            }
+        }
+    }
+
+    // The window's head: the logo and the name in dots.
+    class PixelHead : Control
+    {
+        public PixelHead()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            int dot = Math.Max(1, Height / Pixel.LogoH);
+            Pixel.Logo(e.Graphics, 0, (Height - Pixel.LogoH * dot) / 2, dot);
+            int x = Pixel.LogoW * dot + 6 * dot;
+            int big = Math.Max(2, (Height - 2 * dot) / 12);
+            Pixel.Text(e.Graphics, "LOWSPEC-HOUND", x, dot, big, Theme.Accent);
+            Pixel.Text(e.Graphics, "8 GB VRAM  16 GB RAM", x, dot + 9 * big, Math.Max(1, big / 2), Theme.Dim);
         }
     }
 
@@ -1655,11 +1825,11 @@ namespace Foxhound
             BackColor = Theme.Back;
             AutoScaleMode = AutoScaleMode.None;
             const int w = 600, x = 28;
-            Label head = Theme.Label("LowSpec-Hound", Theme.Head, Theme.Text);
-            head.Location = new Point(x, 18);
+            PixelHead head = new PixelHead();
+            head.Location = new Point(x, 12); head.Size = new Size(w - 186, 52);
             Label sub = Theme.Label("Runs your own copy of the title. No game files are included.", Theme.Small, Theme.Dim);
-            sub.Location = new Point(x + 2, 56);
-            int y = 88;
+            sub.Location = new Point(x + 2, 68);
+            int y = 96;
             gameBox = PathRow("Game folder", x, y, w, PickGame);
             y += 34;
             streamlineBox = PathRow("Streamline folder", x, y, w, PickStreamline);
@@ -2323,6 +2493,18 @@ namespace Foxhound
         [STAThread]
         static void Main(string[] args)
         {
+            // For the build: the logo as the executable's icon (scriptsuild-launcher.ps1).
+            if (args.Length == 2 && args[0] == "--write-icon") { Pixel.WriteIcon(args[1]); return; }
+            // For a look at the window without running it (a picture of it, then out).
+            if (args.Length == 2 && args[0] == "--snapshot")
+            {
+                Native.SetProcessDPIAware();
+                MainForm f = new MainForm(new string[0]);
+                f.StartPosition = FormStartPosition.Manual; f.Location = new Point(-4000, -4000); f.ShowInTaskbar = false;
+                f.Show(); Application.DoEvents();
+                using (Bitmap b = new Bitmap(f.Width, f.Height)) { f.DrawToBitmap(b, new Rectangle(0, 0, f.Width, f.Height)); b.Save(args[1], System.Drawing.Imaging.ImageFormat.Png); }
+                Environment.Exit(0);
+            }
             Native.SetProcessDPIAware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
