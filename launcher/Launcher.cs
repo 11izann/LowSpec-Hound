@@ -446,7 +446,7 @@ namespace Foxhound
         {
             string cardText = card.Gb > 0 ? string.Format("{0}, {1:0.#} GB", card.Name, card.Gb) : "not found";
             return new Opt[] {
-                new Opt("resolution", "Resolution", false, "1440",
+                new Opt("resolution", "Resolution", false, "1080",
                     new string[] { "1080", "1440", "4k" },
                     new string[] { "1080p class: Series S profile (lightest)", "1440p: Series X profile (tested)", "4K: Series X profile" },
                     "The console profile the title is told it runs on, and its output size. Series S: the title's own low-resolution scene (1080p output), the lightest on the card's memory; for cards under 12 GB, with DLSS and Frame Generation as on Series X. 1440p on the Series X profile is the tested choice. 4K is the profile's stock output (scene 1440p unless DLSS sets it)."),
@@ -585,7 +585,7 @@ namespace Foxhound
             "VICTORY_PLACED_ORDER", "VICTORY_FRAMEGEN_FRAMES", "VICTORY_DATA_DIR", "VICTORY_GAMERTAG", "VICTORY_TEARING", "VICTORY_FSR_FRAMEGEN", "VICTORY_LEAVE_OUT", "VICTORY_HELPER_PRIORITY", "VICTORY_FG_RECT", "VICTORY_FG_BARS_CLEAR",
         };
 
-        public static bool SeriesS(Store s) { return s.Get("resolution", "1440") == "1080"; }
+        public static bool SeriesS(Store s) { return s.Get("resolution", "1080") == "1080"; }
 
         public static readonly string CaptureDir = Path.Combine(Store.Dir, "captures");
 
@@ -618,7 +618,7 @@ namespace Foxhound
         {
             Dictionary<string, string> env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (string kv in Base) { int eq = kv.IndexOf('='); env[kv.Substring(0, eq)] = kv.Substring(eq + 1); }
-            string res = s.Get("resolution", "1440");
+            string res = s.Get("resolution", "1080");
             if (res == "1440") env["VICTORY_NATIVE_1440P"] = "1";
             string dlss = s.Get("dlss", "balanced");
             if (dlss != "off" && DlssUsable(s, card))
@@ -805,65 +805,31 @@ namespace Foxhound
                 ram > 0 ? string.Format("{0:0} GB", Math.Ceiling(ram)) : "not found",
                 threads);
             List<KeyValuePair<string, string>> picks = new List<KeyValuePair<string, string>>();
-            // The console profile and the output: by the card's memory, then by the monitor (v0.8.2 tiers; measured on a
-            // 12 GB card only, the others follow from memory use: the Series X profile takes about 11.6 GB at 1440p).
-            string res = store.Get("resolution", "1440");
-            if (card.Gb <= 0) notes.Add("No graphics card was found: the resolution is left as it is.");
-            else if (card.Gb < 10)
-            {
-                res = "1080";
-                notes.Add(string.Format("{0:0} GB of card memory: the Series S profile (1080p inside), the lightest on memory. Close other programs that use the graphics card.", card.Gb));
-            }
-            else if (card.Gb >= 15.5 && height >= 2160)
-            {
-                res = "4k";
-                notes.Add("4K monitor and 16 GB or more of card memory: 4K output. Not tested on the development PC, which has a 1440p monitor.");
-            }
-            else
-            {
-                res = "1440";
-                if (height > 0 && height < 1440) notes.Add(string.Format("The monitor is {0} x {1}: the 1440p picture is scaled to it.", width, height));
-                else if (height >= 2160) notes.Add("4K monitor, but under 16 GB of card memory: 1440p, scaled to the monitor.");
-            }
-            picks.Add(new KeyValuePair<string, string>("resolution", res));
-            // DLSS: the scene's size. The processor is the limit on the tested PC, so the sharper modes cost little.
-            bool usable = Settings.DlssUsable(store, card);
-            int series = RtxSeries(card);
-            bool generate = false;
-            if (usable)
-            {
-                // Under 10 GB: Performance (memory); 10 to 19 GB: Balanced (4K: Performance); 20 GB and more: Quality (4K: Balanced).
-                string mode = card.Gb > 0 && card.Gb < 10 ? "performance"
-                    : card.Gb >= 19.5 ? (res == "4k" ? "balanced" : "quality")
-                    : res == "4k" ? "performance" : "balanced";
-                picks.Add(new KeyValuePair<string, string>("dlss", mode));
-                // Frame Generation: left off. On the tested PC (2026-11-29) it held the title at 14 fps (the present
-                // call blocked about 67 ms a frame), cost 1.4 GB of card memory and smeared the interface when
-                // the picture without it was missing.
-                if (series >= 40)
-                    notes.Add("Frame Generation is left off: on the tested PC it dropped the game to 14 fps and smeared the interface. It can still be turned on by hand.");
-                picks.Add(new KeyValuePair<string, string>("framegen", generate ? "1" : "0"));
-            }
-            else if (card.Nvidia && series >= 20 && Settings.StreamlineDir(store).Length == 0)
+            // LowSpec-Hound (2026-12-02): the settings its author plays with on an RTX 3070 8 GB, an i5-10400F and
+            // 16 GB of RAM, measured run by run since 2026-11-30, are the recommended ones on every PC.
+            picks.Add(new KeyValuePair<string, string>("resolution", "1080"));
+            if (Settings.DlssUsable(store, card)) picks.Add(new KeyValuePair<string, string>("dlss", "balanced"));
+            else if (card.Nvidia && RtxSeries(card) >= 20 && Settings.StreamlineDir(store).Length == 0)
                 notes.Add("DLSS is not set up: choose the Streamline folder above, then press this button again.");
-            // 60: the title's limit lifted. On the tested PC (2026-11-30, 300 s from the bench save) gameplay went from
-            // 30.0 to 38.8 fps median (never under 33.5 there), busy scenes from 30.0 to 31.7, the picture the same.
-            // The two stops with 60 (issue #9) were PCs short of memory for programs: 60 only with 30 GB of RAM or
-            // more and 12 processor threads or more.
-            // v0.8.2 (user's choice, 2026-11-30): a steady 30 is recommended for everyone; 60 raises light scenes
-            // only and makes the rate swing between them and busy ones.
-            picks.Add(new KeyValuePair<string, string>("fps", "title"));
-            if (ram >= 30 && threads >= 12) notes.Add("Frame rate 30, steady. 60 can be chosen by hand: more frames in light scenes (about 39 fps tested), busy city scenes stay near 20-30, so the rate swings.");
-            else notes.Add("Frame rate 30, steady (60 also needs 30 GB of RAM and 12 processor threads or more).");
+            if (LowSpec.FsrThere(Path.GetDirectoryName(Application.ExecutablePath))) picks.Add(new KeyValuePair<string, string>("framegen", "fsr"));
+            else notes.Add("AMD FSR 3 is not here yet: it is fetched at the first start (or put its files beside this launcher), then press this button again.");
+            picks.Add(new KeyValuePair<string, string>("display", "fullscreen"));
             picks.Add(new KeyValuePair<string, string>("vram", "auto"));
             picks.Add(new KeyValuePair<string, string>("textures", "auto"));
-            picks.Add(new KeyValuePair<string, string>("ambient", "0.8"));
-            // v0.8.2 fixed the water's dark blocks: its lighting is on again for everyone.
+            picks.Add(new KeyValuePair<string, string>("texquality", "reduced"));
+            picks.Add(new KeyValuePair<string, string>("memory", "off"));
+            picks.Add(new KeyValuePair<string, string>("distance", "reduced"));
             picks.Add(new KeyValuePair<string, string>("water", "light"));
-            if (card.Amd) notes.Add("AMD card: no DLSS; the game's own FidelityFX upscaling is used. AMD FSR 3 frame generation can be turned on by hand (smoother, some artefacts in rain and on edges).");
-            if (generate) notes.Add("Frame rate 30 with Frame Generation: 60 frames a second are shown.");
-            if (ram > 0 && ram < 30) notes.Add(string.Format("{0:0} GB of RAM: the tested PC has 32 GB, and the game uses about 48 GB of memory in all. The page file must cover the rest (Play warns when it cannot).", ram));
-            if (threads < 12) notes.Add(string.Format("{0} processor threads (tested: 16): the processor is the limit in busy scenes, expect under 30 fps there.", threads));
+            picks.Add(new KeyValuePair<string, string>("ambient", "0.8"));
+            picks.Add(new KeyValuePair<string, string>("fps", "title"));
+            picks.Add(new KeyValuePair<string, string>("simstep", "real"));
+            picks.Add(new KeyValuePair<string, string>("priority", "normal"));
+            picks.Add(new KeyValuePair<string, string>("log", "full"));
+            picks.Add(new KeyValuePair<string, string>("panel", "on"));
+            if (card.Gb >= 11.5) notes.Add(string.Format("{0:0} GB of card memory: Texture quality Full can be tried for a sharper picture.", card.Gb));
+            if (ram >= 30) notes.Add("32 GB of RAM or more: Draw distance The game's own can be tried.");
+            if (card.Nvidia) notes.Add("Turn on Windows' Developer Mode (Settings, System, For developers): with it the driver's background shader work is switched off, which halved the long hitches on the tested PC.");
+            if (ram > 0 && ram < 30) notes.Add(string.Format("{0:0} GB of RAM: keep a 32 GB page file and close other programs before playing; most long hitches come from memory running short.", ram));
             return picks;
         }
 
@@ -893,7 +859,7 @@ namespace Foxhound
                 text.Append("\nNotes\n");
                 foreach (string note in notes) text.Append("- ").Append(note).Append("\n");
             }
-            text.Append("\nMeasured on one PC (RTX 4070 SUPER 12 GB, 1440p). For other hardware these are rules, not test results.");
+            text.Append("\nLowSpec-Hound's tested settings (RTX 3070 8 GB, i5-10400F, 16 GB of RAM).");
             if (changes == 0)
             {
                 if (quiet) return false;
