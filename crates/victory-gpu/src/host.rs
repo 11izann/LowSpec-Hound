@@ -1126,15 +1126,17 @@ fn create() -> windows::core::Result<Host> {
         // run drew a white-painted material black with the pipelines `victory
         // warm` had compiled (launcher run rel4, 2026-11-27).
         crate::pipeline::samplers::prime(&device);
-        // `VICTORY_D3D12_BACKGROUND=0`: the runtime's background work (the
-        // driver compiling shaders again on the "D3D Background Thread"s,
-        // for minutes after pipelines were made or loaded) is switched off.
-        // An experiment: while those threads ran, the same shot took
-        // 1,000-1,200 ms a frame, and 830-950 ms from the moment they
-        // stopped (run 54, 08:32:01 to 08:32:06). Left as it is by default:
-        // whether the card is slower with the shaders it then keeps is not
-        // known.
-        if std::env::var_os("VICTORY_D3D12_BACKGROUND").is_some_and(|v| v == "0")
+        // The runtime's background work (the driver compiling shaders again
+        // on the "D3D Background Thread"s) is switched off on NVIDIA's cards
+        // ([`background_off`]; KyleS98/VIctory-Neo 9230ed46). Its first task
+        // in a run opens a second file of the driver's shader cache (16 GB
+        // for this title) and NVIDIA's store checks every record of it while
+        // it holds the driver's lock: 1 to 38 s in which every pipeline and
+        // the list translation waited, there. On a 16 GB PC with an RTX 3070
+        // (2026-12-02) seconds with a frame over 300 ms went from 11.4 % to
+        // 4.6 % at the same frame rate. Windows grants the call only with
+        // Developer Mode on; refused, nothing changes (`ok=false`).
+        if background_off(std::env::var("VICTORY_D3D12_BACKGROUND").ok().as_deref(), crate::indirect::vendor(&device))
             && let Ok(device6) = device.cast::<ID3D12Device6>()
         {
             let set = device6.SetBackgroundProcessingMode(
@@ -1143,7 +1145,11 @@ fn create() -> windows::core::Result<Host> {
                 None,
                 None,
             );
-            tracing::info!(ok = set.is_ok(), "the host's background shader work is switched off (VICTORY_D3D12_BACKGROUND=0)");
+            tracing::info!(
+                ok = set.is_ok(),
+                "the host's background shader work is switched off (on NVIDIA by default; VICTORY_D3D12_BACKGROUND=1: on; \
+                 Windows grants it only with Developer Mode on)"
+            );
         }
         // the widest wave the GPU runs: 32 (NVIDIA) gets console wave64 compute programs whose
         // cross-lane code stays in 32-lane halves translated for waves of 32
@@ -1222,6 +1228,28 @@ impl Host {
         // SAFETY: a plain query.
         adapter.map_or(0, |a| unsafe { a.CheckInterfaceSupport(&IDXGIDevice::IID) }.unwrap_or(0))
     }
+}
+
+/// Whether the runtime's background work is switched off on a card of `vendor`:
+/// `VICTORY_D3D12_BACKGROUND` `0` off, `1` on; else off on NVIDIA's cards and left on
+/// elsewhere, where it was not measured.
+fn background_off(spec: Option<&str>, vendor: Option<u32>) -> bool {
+    match spec.map(str::trim) {
+        Some("0") => true,
+        Some("1") => false,
+        _ => vendor == Some(0x10DE),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn background_work_is_off_on_nvidia_unless_asked_for() {
+    let (nvidia, amd) = (Some(0x10DE), Some(0x1002));
+    assert!(background_off(None, nvidia));
+    assert!(!background_off(None, amd));
+    assert!(!background_off(None, None));
+    assert!(!background_off(Some("1"), nvidia));
+    assert!(background_off(Some("0"), amd));
 }
 
 /// DXGI may return hardware for `EnumWarpAdapter` (notably under Proton).
